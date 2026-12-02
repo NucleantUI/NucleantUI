@@ -29,6 +29,12 @@ public struct Transform: Hashable, Sendable {
         Transform(e11: 1, e12: 0, e13: x, e21: 0, e22: 1, e23: y)
     }
 
+    /// How far it moves, when a move is all it is (the identity moves by
+    /// zero); `nil` for one that turns, scales or skews.
+    var move: Point? {
+        e11 == 1 && e12 == 0 && e21 == 0 && e22 == 1 ? Point(x: e13, y: e23) : nil
+    }
+
     public static func scale(x: Double, y: Double) -> Transform {
         Transform(e11: x, e12: 0, e13: 0, e21: 0, e22: y, e23: 0)
     }

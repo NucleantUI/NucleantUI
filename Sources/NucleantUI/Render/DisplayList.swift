@@ -344,6 +344,48 @@ public struct DrawState: Equatable, Sendable {
         return copy
     }
 
+    /// The state as a `.shader` layer whose corner is at `origin` holds it,
+    /// and how far the commands under it move to be held with it.
+    ///
+    /// Where a view shows is split between its frame and the moves above it
+    /// (an `.offset` is a transform), and the same pixels can come from
+    /// either. So a transform that only moves is taken out of the state and
+    /// handed to the commands: what is left says how the view is drawn, not
+    /// where on the window. A transform that turns or scales stays, moved
+    /// to the layer's origin as `translated(dx:dy:)` moves it.
+    func heldByLayer(at origin: Point) -> (state: DrawState, dx: Double, dy: Double) {
+        let dx = -origin.x, dy = -origin.y
+        func held(_ transform: Transform) -> Transform {
+            Transform.translation(x: dx, y: dy)
+                .concatenating(transform)
+                .concatenating(Transform.translation(x: -dx, y: -dy))
+        }
+        var copy = self
+        copy.clip = clip?.offsetBy(dx: dx, dy: dy)
+        if !transformedClips.isEmpty {
+            copy.transformedClips = transformedClips.map { turned in
+                if let move = turned.transform.move {
+                    return TransformedClip(
+                        rect: turned.rect.offsetBy(dx: move.x - origin.x, dy: move.y - origin.y),
+                        cornerRadius: turned.cornerRadius,
+                        transform: .identity
+                    )
+                }
+                return TransformedClip(
+                    rect: turned.rect.offsetBy(dx: dx, dy: dy),
+                    cornerRadius: turned.cornerRadius,
+                    transform: held(turned.transform)
+                )
+            }
+        }
+        guard let move = transform.move else {
+            copy.transform = held(transform)
+            return (copy, dx, dy)
+        }
+        copy.transform = .identity
+        return (copy, move.x - origin.x, move.y - origin.y)
+    }
+
     /// This state with `transform` — a move and a scale, no flip — applied
     /// after its own. The geometry of the commands stays as it is; their
     /// transform, and the clips on screen, take it on.
@@ -815,6 +857,35 @@ public struct DisplayList: Equatable, Sendable {
         // sums of two moves need not be the moves of one.
         if let version, version.dx == 0, version.dy == 0 {
             copy.version = Version(kept: version.kept, dx: dx, dy: dy)
+        } else {
+            copy.version = nil
+        }
+        return copy
+    }
+
+    /// What a `.shader` layer is compared by: the list its view drew, from
+    /// `origin` — the whole pixel the layer's corner is on, in points —
+    /// with every plain move taken out of the states and put into the
+    /// commands (`DrawState.heldByLayer(at:)`). A view that moved by whole
+    /// pixels then holds the same list at its new origin, whether its frame
+    /// moved or an `.offset` above it did; one that moved by part of a
+    /// pixel does not, since its pixels land elsewhere in the layer.
+    ///
+    /// For comparing, not for drawing: runs that came to share a state are
+    /// still listed apart.
+    func heldByLayer(at origin: Point) -> DisplayList {
+        var copy = self
+        let held = states.map { $0.heldByLayer(at: origin) }
+        copy.states = held.map(\.state)
+        copy.commands = commands.indices.map { index in
+            let move = held[Int(stateIndices[index])]
+            return commands[index].translated(dx: move.dx, dy: move.dy)
+        }
+        copy.bounds = bounds.map { $0?.offsetBy(dx: -origin.x, dy: -origin.y) }
+        // The kept list it was, from there: the same one whenever the list
+        // and the origin are.
+        if let version, version.dx == 0, version.dy == 0 {
+            copy.version = Version(kept: version.kept, dx: -origin.x, dy: -origin.y)
         } else {
             copy.version = nil
         }
