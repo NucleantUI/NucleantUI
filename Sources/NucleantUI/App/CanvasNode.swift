@@ -29,11 +29,10 @@ extension RenderNodeManager {
         /// frame that jitters or animates keeps its image.
         var width: Int
         var height: Int
-        /// What the canvas holds: node-local for a drawing group, absolute for
-        /// a `.shader` layer — and for the latter, the origin it was drawn
-        /// from. An identical list is not drawn again.
+        /// What the canvas holds, in its own space: from the view's corner
+        /// for a drawing group, from the whole pixel that corner is on for a
+        /// `.shader` layer. An identical list is not drawn again.
         var content: DisplayList?
-        var origin: Point = .zero
         /// Seen during the current layout pass. Anything not seen has left
         /// the tree and is retired.
         var used = true

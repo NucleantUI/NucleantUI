@@ -187,9 +187,9 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
     /// The view side of a `.shader(_:)` slot: a canvas the size of the
     /// view, rasterized whenever the view draws something different, and
     /// sampled by the slot's compute shader as `uContent`. A per-view canvas
-    /// node that is never composited — `content` and `origin` are what it
-    /// holds and where the view was when it was drawn; an identical list at
-    /// the same place is not drawn again.
+    /// node that is never composited — `content` is what it holds, in its
+    /// own space (`DisplayList.heldByLayer(at:)`); a view that draws that
+    /// again, wherever on the window, is not drawn again.
     typealias Layer = RenderNodeManager<N>.CanvasNode
 
     private unowned let engine: VulkanRenderEngine<N>
@@ -383,10 +383,11 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
     /// over it again.
     private func rasterize(_ content: DisplayList, into slot: Slot) {
         guard let layer = slot.layer else { return }
-        // Absolute coordinates, so a view that merely moved reads as changed
-        // and is drawn again at its new place; the canvas transform absorbs
-        // the origin, but the comparison does not.
-        guard layer.content != content || layer.origin != slot.pixelOrigin else { return }
+        // Compared in the layer's own space, as a drawing group's content
+        // is: a view that moved by whole pixels drew what its layer holds,
+        // and only where the image is composited changes.
+        let held = content.heldByLayer(at: slot.pixelOrigin)
+        guard layer.content != held else { return }
         if PerfTrace.isEnabled { PerfTrace.layersDrawn += 1 }
         // Top-down, as every image a module samples is stored — moved so the
         // view's corner lands at the image's.
@@ -396,8 +397,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
             -Int((slot.pixelOrigin.x * scale).rounded()),
             -Int((slot.pixelOrigin.y * scale).rounded())
         )])
-        layer.content = content
-        layer.origin = slot.pixelOrigin
+        layer.content = held
         // Rasterize the canvas, then resample it — whether or not the shader
         // itself is animated.
         layer.container.needsRender = true

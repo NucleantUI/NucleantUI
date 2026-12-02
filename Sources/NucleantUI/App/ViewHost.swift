@@ -1528,7 +1528,8 @@ enum PerfTrace {
     static var nodesReused = 0
     static var sizeCalls = 0
     /// `.shader` layers whose canvas was drawn again this pass — because the
-    /// view under them drew something different, or moved.
+    /// view under them drew something different, or moved by part of a
+    /// pixel.
     static var layersDrawn = 0
     /// Per-view render nodes — automatic ones, `.drawingGroup()`,
     /// `ThorCanvas`, the overlay — painted again this pass, because what
