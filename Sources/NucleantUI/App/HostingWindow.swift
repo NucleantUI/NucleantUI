@@ -1532,7 +1532,8 @@ public final class HostingWindow<Node: NucleantContainerNode>: NucleantWindow, @
     /// The modifier keys of the key or mouse event being delivered. The
     /// platform's callbacks carry no modifiers, but they run while AppKit is
     /// dispatching that event — so it is `NSApp.currentEvent`, when that is
-    /// a key event or a press, and otherwise the keyboard's live state.
+    /// a key event or a press, and otherwise the keyboard's live state. On
+    /// iOS and Linux the window keeps them from each press it delivers.
     @MainActor
     private var currentModifiers: EventModifiers {
         #if os(macOS)
@@ -1568,6 +1569,11 @@ public final class HostingWindow<Node: NucleantContainerNode>: NucleantWindow, @
         if flags.contains(.alternate) { modifiers.insert(.option) }
         if flags.contains(.command) { modifiers.insert(.command) }
         return modifiers
+        #elseif os(Linux)
+        // The modifiers of the key or pointer press being delivered, which
+        // the window keeps from each press's event — Ctrl as the command
+        // key and Alt as Option, as on Windows.
+        return platformWindow?.keyModifiers ?? []
         #else
         return []
         #endif
