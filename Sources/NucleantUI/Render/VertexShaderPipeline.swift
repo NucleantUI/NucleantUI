@@ -83,7 +83,10 @@ final class VertexShaderPipeline {
                 renderPass: renderPass,
                 layout: pipelineLayout!,
                 vertex: vertex,
-                fragment: fragment
+                fragment: fragment,
+                // What the driver built for one slot's module is there for
+                // the next slot that draws with the same one.
+                pipelineCache: engine.renderDevice.pipelineCache
             )
             try createDescriptorSet()
         } catch {
