@@ -286,6 +286,9 @@ private extension String {
 final class ShaderPipeline {
 
     private let device: VkDevice
+    /// The device's pipeline cache: what the driver built for one slot's
+    /// shader is there for the next slot that runs the same one.
+    private let pipelineCache: VkPipelineCache?
 
     private(set) var pipeline: VkPipeline?
     private(set) var pipelineLayout: VkPipelineLayout?
@@ -326,6 +329,7 @@ final class ShaderPipeline {
         argumentCapacity: Int = 0
     ) throws {
         self.device = engine.device
+        self.pipelineCache = engine.renderDevice.pipelineCache
         self.entryPoint = entryPoint
         self.inputs = inputs
         self.argumentCapacity = argumentCapacity
@@ -486,7 +490,7 @@ final class ShaderPipeline {
             info.stage = stage
             info.layout = pipelineLayout
             info.basePipelineIndex = -1
-            return vkCreateComputePipelines(device, nil, 1, &info, nil, &pipeline)
+            return vkCreateComputePipelines(device, pipelineCache, 1, &info, nil, &pipeline)
         }
         guard result == VK_SUCCESS else { throw ShaderError.vulkan("compute pipeline") }
     }
