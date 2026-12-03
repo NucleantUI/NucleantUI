@@ -12,9 +12,19 @@
 //  once; the shader inside it goes on running in the texture, and follows
 //  the sliders as the backdrop on the left does.
 //
+//  A look worth keeping is kept as a picture: `renderImage` of the same lock
+//  screen, shader included, beside the values that bring the look back.
+//
 
 import NucleantUI
 import Observation
+
+/// A look that was kept: the lock screen as it showed it, and the look.
+struct KeptLook: Identifiable {
+    let id: Int
+    let picture: RasterImage
+    let preset: Preset
+}
 
 @MainActor @Observable
 final class Studio {
@@ -25,6 +35,9 @@ final class Studio {
     let still: RenderTexture
     /// The current look behind a lock screen's clock, moving.
     let lockScreen: RenderTexture
+    /// The looks kept with the button, oldest first — as many as fit a row.
+    private(set) var kept: [KeptLook] = []
+    private var keptCount = 0
 
     init() {
         let look = Look(Preset.all[0])
@@ -47,5 +60,23 @@ final class Studio {
             shader.render(into: still)
             return true
         }
+    }
+
+    /// Keep the current look: a picture of the lock screen as it is now, and
+    /// what brings the look back. The picture is the same view tree the
+    /// texture holds, drawn once more by `renderImage`, its shader with it.
+    func keep() {
+        let look = self.look
+        keptCount += 1
+        let picture = renderImage(size: LockScreen.size, scale: 2) {
+            LockScreen(look: look)
+        }
+        kept.append(KeptLook(id: keptCount, picture: picture, preset: look.asPreset(named: "Kept \(keptCount)")))
+        if kept.count > 4 { kept.removeFirst() }
+    }
+
+    /// Go back to a look that was kept.
+    func restore(_ kept: KeptLook) {
+        look.apply(kept.preset)
     }
 }

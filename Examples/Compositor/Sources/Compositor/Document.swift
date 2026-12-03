@@ -190,6 +190,9 @@ final class CompositorDocument {
     /// textures scaled up.
     var exportScale: Double = 2
 
+    /// What the last save did, for the export pane to say.
+    private(set) var exportStatus = ""
+
     init() {
         let layers = [
             CompositorLayer(name: "Backdrop", artwork: .wash, hue: 0.58, detail: 0.5),
@@ -232,6 +235,18 @@ final class CompositorDocument {
     func remove(_ layer: CompositorLayer) {
         layers.removeAll { $0 === layer }
         if selection == layer.id { selection = layers.last?.id }
+    }
+
+    /// Write the flattened document out as a PNG file, named for its size,
+    /// in the Pictures folder — or the temporary one where a platform has
+    /// no such folder.
+    func save(_ picture: RasterImage) {
+        let folder = FileManager.default.urls(for: .picturesDirectory, in: .userDomainMask).first
+            ?? FileManager.default.temporaryDirectory
+        let file = folder.appendingPathComponent("Compositor \(picture.width)x\(picture.height).png")
+        exportStatus = picture.writePNG(to: file)
+            ? "Saved \(file.path)"
+            : "Could not write \(file.path)"
     }
 
     /// Move a layer up or down the stack. The order is the shader's order, so

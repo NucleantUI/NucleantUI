@@ -19,7 +19,8 @@
 //
 //  And it runs inside a texture: `LockScreen` is a view tree with the
 //  backdrop's `Shader` under a clock, rendered into a `RenderTexture` once
-//  and shown in the panel.
+//  and shown in the panel. "Keep this look" takes a picture of the same
+//  tree with `renderImage`, shader and all, and keeps it with the look.
 //
 
 import NucleantUI

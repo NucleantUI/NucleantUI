@@ -35,6 +35,21 @@ struct ControlsPanel {
                     Text("The backdrop under a clock, as one texture: laid out once, its shader still running.")
                         .font(.footnote)
                         .foregroundStyle(Theme.faint)
+
+                    Button("Keep this look") { studio.keep() }
+                        .tint(Theme.accent)
+                    if !studio.kept.isEmpty {
+                        HStack(spacing: 6) {
+                            ForEach(studio.kept) { kept in
+                                Image(kept.picture)
+                                    .resizable()
+                                    .frame(width: 54, height: 34)
+                                    .cornerRadius(4)
+                                    .onTapGesture { studio.restore(kept) }
+                            }
+                            Spacer(minLength: 0)
+                        }
+                    }
                 }
 
                 Text("Presets")
