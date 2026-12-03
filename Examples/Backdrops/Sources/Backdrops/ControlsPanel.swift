@@ -26,6 +26,17 @@ struct ControlsPanel {
                         .foregroundStyle(Theme.faint)
                 }
 
+                Text("Lock screen")
+                    .font(.headline)
+
+                VStack(alignment: .leading, spacing: 6) {
+                    studio.lockScreen.view()
+                        .cornerRadius(8)
+                    Text("The backdrop under a clock, as one texture: laid out once, its shader still running.")
+                        .font(.footnote)
+                        .foregroundStyle(Theme.faint)
+                }
+
                 Text("Presets")
                     .font(.headline)
 

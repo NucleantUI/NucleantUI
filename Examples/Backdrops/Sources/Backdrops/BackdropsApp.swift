@@ -17,6 +17,10 @@
 //  that is rendered again whenever the look changes (`observe` +
 //  `render(into:)`) — see `Studio`.
 //
+//  And it runs inside a texture: `LockScreen` is a view tree with the
+//  backdrop's `Shader` under a clock, rendered into a `RenderTexture` once
+//  and shown in the panel.
+//
 
 import NucleantUI
 

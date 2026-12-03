@@ -276,11 +276,23 @@ public final class RenderTextureNode<ContainerNode: RenderContainerNode>: Vulkan
         dirty = true
     }
 
-    /// Publish only. The image was left in `SHADER_READ_ONLY_OPTIMAL` by
-    /// whoever wrote it — the texture's canvas node, or a compute slot — and
-    /// that is the layout the composite samples in, so there is nothing to
+    /// What draws the image before it is published — set on the one node a
+    /// `RenderTexture` whose tree has render nodes of its own is composited
+    /// into (`RenderTextureTarget`), `nil` on a placement, which shows an
+    /// image somebody else drew. Returns whether the image holds pixels now.
+    @ObservationIgnored var draw: (@MainActor (Device, VkCommandBuffer) -> Bool)?
+
+    /// Publish, after `draw` when there is one. A placement's image was left
+    /// in `SHADER_READ_ONLY_OPTIMAL` by whoever wrote it — the texture's
+    /// canvas node, a compute slot, the texture's composite — and that is
+    /// the layout the composite samples in, so there is nothing to
     /// transition here either.
     public func update(_ device: Device, slot: ContainerNode, cmd: VkCommandBuffer) {
+        if let draw {
+            // A frame is recorded on the main actor, this update with it.
+            let drew = MainActor.assumeIsolated { draw(device, cmd) }
+            if drew { hasContent = true }
+        }
         guard hasContent else { return }
         device.readable.insert(slot.id)
     }

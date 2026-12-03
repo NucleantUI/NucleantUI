@@ -6,6 +6,13 @@
 //  placed into a display list. What `RenderTexture` and `renderImage` both
 //  stand on.
 //
+//  The tree is placed under a registry of its own when it is given one — a
+//  `RenderTexture`'s, on a window's GPU — and then a `Shader`, a `.shader`
+//  effect, a `TextureView`, a `ThorCanvas` or a shown texture inside claims
+//  its slot or node there, exactly as in a window's pass. Given none
+//  (`renderImage`, or a texture before any window is up) those draw nothing,
+//  and the list is everything there is.
+//
 //  This is the only place a tree runs outside `ViewHost`, and it is
 //  deliberately a *snapshot* rather than a second live host. It renders from
 //  inside a window's pass, where `ShaderHost.current`, the registry of the
@@ -52,12 +59,23 @@ final class OffscreenRender {
     /// Build `view`, lay it out at `size` points, and place it — the display
     /// list in the tree's own coordinates, its origin at (0, 0).
     ///
-    /// Nested render nodes are flattened (`flattensRenderNodes`), so a
-    /// `.drawingGroup()` inside draws into this list rather than claiming a
-    /// node of its own; `ShaderHost.current` is cleared for the walk, so a
-    /// `Shader`, `TextureView` or `ThorCanvas` nested inside
-    /// has no window slot to reach for and draws nothing.
-    func list<Content: View>(of view: Content, size: Size) -> DisplayList {
+    /// `registry` is the registry of this pass (`ShaderHost.current` for the
+    /// walk): what a `Shader`, a `.shader` effect, a `TextureView`, a
+    /// `ThorCanvas` or a shown texture inside claims its slot or node from,
+    /// at its frame in the tree's own coordinates. The list returned is then
+    /// what is left for the canvas under those nodes; what the tree paints
+    /// over one of them has left it for a node of its own, as it leaves a
+    /// window's canvas. With no registry they have nothing to reach for and
+    /// draw nothing.
+    ///
+    /// Drawing groups and the automatic per-view nodes are flattened either
+    /// way (`flattensRenderNodes`): a `.drawingGroup()` inside draws into
+    /// this list rather than claiming a node of its own.
+    func list<Content: View>(
+        of view: Content,
+        size: Size,
+        registry: ShaderSlotRegistry<NucleantRenderNode>? = nil
+    ) -> DisplayList {
         guard size.width > 0, size.height > 0 else { return DisplayList() }
 
         // Saved and restored rather than set and cleared: a render queued to
@@ -67,10 +85,15 @@ final class OffscreenRender {
         let outerAnimations = AnimationStore.current
         let outerHost = ShaderHost.current
         AnimationStore.current = animations
-        ShaderHost.current = nil
+        ShaderHost.current = registry
+        registry?.beginPass(windowSize: size)
         defer {
             AnimationStore.current = outerAnimations
             ShaderHost.current = outerHost
+            // After the registry of the walk is put back, as a window ends
+            // its pass: a texture rendered from inside this tree draws now,
+            // in a pass of its own.
+            registry?.endPass()
         }
 
         animations.beginFrame()
@@ -97,6 +120,9 @@ final class OffscreenRender {
             context: draw,
             into: &list
         )
+        // Whatever the tree paints over a node placed before it leaves the
+        // canvas for a node of its own, composited after that one.
+        registry?.boundaries.endRootFrame(&list)
         animations.endPass()
         // `effects` is deliberately not drained: there is no appearance to
         // report. An `onAppear` body is for a view that is on screen and

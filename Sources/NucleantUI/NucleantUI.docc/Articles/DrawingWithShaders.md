@@ -77,6 +77,12 @@ Compositor example does with the shader it generates.
 with no view at all, and `shader.observe { … }` calls back on each change to
 its input — together, a texture a model keeps up to date.
 
+A ``Shader`` and a `.shader(_:)` effect work inside a ``RenderTexture``'s view
+tree as they do in a window: each draws into the texture at its frame, in
+paint order with the views around it, and one that reads the clock keeps
+running in the texture without the tree being rendered again. The Backdrops
+example's lock screen is a `Shader` under a clock, in one texture.
+
 ## Arguments
 
 Values from Swift reach the shader as named inputs, SwiftUI's
