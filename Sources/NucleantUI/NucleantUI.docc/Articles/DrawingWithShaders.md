@@ -83,6 +83,11 @@ paint order with the views around it, and one that reads the clock keeps
 running in the texture without the tree being rendered again. The Backdrops
 example's lock screen is a `Shader` under a clock, in one texture.
 
+`renderImage(size:scale:content:)` draws them too while a window is up: the
+image is the tree as the window would draw it, a shader at its first frame.
+Before the first window, and in a test, there is no engine to run a shader
+and the image holds only what the views draw themselves.
+
 ## Arguments
 
 Values from Swift reach the shader as named inputs, SwiftUI's

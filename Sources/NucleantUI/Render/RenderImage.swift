@@ -5,14 +5,18 @@
 //  A view tree rendered to a bitmap — SwiftUI's `ImageRenderer`, as a
 //  function.
 //
-//  No window and no engine: the tree is laid out by `OffscreenRender`, and
-//  the display list is drawn on the GPU by Skia, through the same
-//  `SkiaDisplayRenderer` the window uses, on a windowless Vulkan device of
-//  its own (`OffscreenGPU`), then read back.
+//  While a window is up it is a `RenderTexture` made for the one image:
+//  drawn on the window's GPU, shaders and render nodes included, and read
+//  back before the call returns (`RenderTexture.image(of:size:scale:)`).
 //
-//  Needing no window is the point: this runs in a test target and before
-//  any window exists. `RenderTexture` is its sibling for pixels that stay
-//  on the GPU, for a shader to sample.
+//  With no window there is no engine to draw those nodes: the tree is laid
+//  out by `OffscreenRender`, and the display list is drawn on the GPU by
+//  Skia, through the same `SkiaDisplayRenderer` the window uses, on a
+//  windowless Vulkan device of its own (`OffscreenGPU`), then read back.
+//  That is what runs in a test target and before any window exists.
+//
+//  `RenderTexture` is its sibling for pixels that stay on the GPU, for a
+//  view to show and a shader to sample.
 //
 
 /// `content` laid out at `size` points and rasterized at `scale` pixels per
@@ -30,14 +34,17 @@
 /// and no lifecycle — `onAppear` does not run — and it does not re-render for
 /// its own state. Call this again for a new image.
 ///
-/// It is drawn on the GPU, by Skia on a Vulkan device of its own that needs
-/// no window, as the window draws, and read back.
+/// While a window is up, the image is the window's own drawing of the tree:
+/// a `Shader`, a `.shader(_:)` effect, a `ThorCanvas` and a
+/// `RenderTexture`'s `view()` inside are drawn at their frames, in paint
+/// order with the views around them, as in a ``RenderTexture``. A shader is
+/// drawn as at its first frame, its clock at zero; one that should show a
+/// moment takes that moment as input.
 ///
-/// A `Shader`, `TextureView` or `ThorCanvas` inside draws nothing: each is
-/// drawn by a render node of its own, which only a window's engine runs,
-/// and a snapshot draws the display list alone. A `.drawingGroup()` or
-/// `.shader(_:)` inside draws its content inline — the node and the effect
-/// are flattened away, not applied.
+/// With no window — before the first one, in a test — it is drawn by Skia
+/// on a Vulkan device of its own, and only what the views draw themselves
+/// is in it: a `Shader`, `TextureView` or `ThorCanvas` draws nothing, and
+/// the view under a `.shader(_:)` is drawn without the effect.
 ///
 /// A non-positive size gives an empty image.
 @MainActor
@@ -56,6 +63,11 @@ public func renderImage<Content: View>(
     scale: Double = 1,
     content: Content
 ) -> RasterImage {
+    // On the window's GPU when there is one: its engine is what draws a
+    // shader or any other render node in the tree.
+    if let image = RenderTexture.image(of: content, size: size, scale: scale) {
+        return image
+    }
     var environment = EnvironmentValues()
     environment.displayScale = scale
     let tree = OffscreenRender(environment: environment)

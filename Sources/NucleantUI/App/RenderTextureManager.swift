@@ -241,6 +241,39 @@ final class RenderTextureManager<N: NucleantContainerNode> {
         return drew
     }
 
+    /// Draw a texture now, outside any frame: its canvas, then the render
+    /// nodes of its tree and their composite, in a submission of the
+    /// device's own. For an image wanted before the next frame
+    /// (`RenderTexture.image(of:size:scale:)`); a texture that is shown or
+    /// sampled is drawn by the frames, and needs none of this.
+    ///
+    /// The tree's shaders get their first frame's uniforms as a frame would
+    /// give them, the clock at zero.
+    ///
+    /// Every texture the tree shows or samples is drawn first, and what
+    /// those read before them: in a frame the composites' order sees to
+    /// that, and a texture made inside the tree has had no frame yet.
+    func drawNow(_ target: RenderTextureTarget<N>) {
+        var slots: [N] = []
+        var seen: Set<ObjectIdentifier> = []
+        collect(target, into: &slots, seen: &seen)
+        engine.renderDevice.render(slots)
+    }
+
+    /// `target`'s canvas and composite after those of every texture it
+    /// reads, each given its part of a frame first. A texture already drawn
+    /// costs nothing: a node that needs no render records none.
+    private func collect(_ target: RenderTextureTarget<N>, into slots: inout [N], seen: inout Set<ObjectIdentifier>) {
+        guard seen.insert(ObjectIdentifier(target)).inserted else { return }
+        for texture in target.reads {
+            guard let read = targets[ObjectIdentifier(texture)] else { continue }
+            collect(read, into: &slots, seen: &seen)
+        }
+        _ = target.tick(0, pointer: .zero)
+        slots.append(target.canvasContainer)
+        if let composite = target.container { slots.append(composite) }
+    }
+
     /// Every texture a placement of this manager shows.
     var placedTextures: [RenderTexture] {
         placements.values.compactMap(\.texture)
@@ -371,8 +404,11 @@ final class RenderTextureManager<N: NucleantContainerNode> {
             placement.node.hasContent = texture.hasContent
             placement.container.needsRender = true
         }
-        for target in ticking {
-            target.registry.renderTextures.textureDidRender(texture)
+        // Every texture's tree, not only the ones drawing in the frames: a
+        // tree being passed over for the first time has placements too, and
+        // a texture made inside it renders at the end of that very pass.
+        for backing in backings {
+            backing.target.registry.renderTextures.textureDidRender(texture)
         }
     }
 

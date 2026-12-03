@@ -140,10 +140,21 @@ public final class RenderTexture {
     /// `ShaderSlotRegistry.renderPendingShaders`.
     var pendingShader: (words: [UInt32], bytes: [UInt8])?
 
-    public init<Content: View>(
+    public convenience init<Content: View>(
         size: Size,
         scale: Double = 1,
         @ViewBuilder content: @escaping () -> Content
+    ) {
+        self.init(size: size, scale: scale, unrendered: content)
+        render()
+    }
+
+    /// The texture with nothing drawn into it yet: whoever makes it renders
+    /// it.
+    private init<Content: View>(
+        size: Size,
+        scale: Double,
+        unrendered content: @escaping () -> Content
     ) {
         var environment = EnvironmentValues()
         environment.displayScale = scale
@@ -152,7 +163,6 @@ public final class RenderTexture {
         self.scale = scale
         self.tree = tree
         self.draw = { registry in tree.list(of: content(), size: size, registry: registry) }
-        render()
     }
 
     /// `RenderTexture(size:scale:content:)` with the view as a value.
@@ -314,6 +324,26 @@ public final class RenderTexture {
     public func image() -> RasterImage? {
         guard hasContent, let registry = ShaderHost.attached else { return nil }
         return registry.renderTextures.readback(of: self)
+    }
+
+    /// `content` drawn on the window's GPU and read back before this returns:
+    /// what `renderImage` gives while a window is up. `nil` when there is no
+    /// window, or its GPU gave no image.
+    ///
+    /// A texture made for the one image and let go of. It is drawn here and
+    /// now — never queued to the end of a pass, as `render()` is, since the
+    /// caller is waiting for pixels — which a walk under a registry of its
+    /// own allows from anywhere, a window's pass included. Its nodes are
+    /// then drawn and composited at once, outside any frame
+    /// (`RenderTextureManager.drawNow`), and the image read back.
+    static func image<Content: View>(of content: Content, size: Size, scale: Double) -> RasterImage? {
+        guard let window = ShaderHost.attached else { return nil }
+        let texture = RenderTexture(size: size, scale: scale, unrendered: { content })
+        guard texture.pixelWidth > 0, texture.pixelHeight > 0 else { return nil }
+        texture.drawNow()
+        guard let target = texture.target else { return nil }
+        window.renderTextures.drawNow(target)
+        return window.renderTextures.readback(of: texture)
     }
 
     /// The texture as a view: its image composited into the frame.

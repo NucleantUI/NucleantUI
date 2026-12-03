@@ -168,3 +168,55 @@ struct RenderTextureNodes {
         #expect(tex.content == before)
     }
 }
+
+/// `renderImage` draws on the window's GPU while one is up, through a
+/// `RenderTexture` made for the image. This target has no window, which is
+/// the other half: it draws on a device of its own, as it always has.
+@MainActor
+@Suite(.serialized)
+struct RenderImageWithNoWindow {
+
+    /// No window, no texture to draw through: the caller is told so, and
+    /// falls back.
+    @Test
+    func thereIsNoTextureToDrawThrough() {
+        let image = RenderTexture.image(
+            of: Color(red: 1, green: 0, blue: 0), size: Size(width: 4, height: 4), scale: 1
+        )
+        #expect(image == nil)
+    }
+
+    /// The image is still drawn, by Skia on the windowless device.
+    @Test
+    func theImageIsDrawnWithoutOne() {
+        let image = renderImage(size: Size(width: 4, height: 2), scale: 2) {
+            Color(red: 1, green: 0, blue: 0)
+        }
+        #expect(image.width == 8)
+        #expect(image.height == 4)
+        #expect(image.pixels.allSatisfy { $0 == 0xFFFF_0000 })
+    }
+
+    /// A shader inside is left out rather than crashed on: there is no
+    /// engine to run it.
+    @Test
+    func aShaderInsideIsLeftOut() {
+        let words: [UInt32] = [0x0723_0203, 1, 2, 3, 4]
+        let size = Size(width: 8, height: 8)
+        let image = renderImage(size: size) {
+            ZStack {
+                Color(red: 0, green: 0, blue: 1)
+                Shader(SpirvFunction(spirv: words)).frame(width: 4, height: 4)
+            }
+        }
+        #expect(image.pixels == renderImage(size: size) { Color(red: 0, green: 0, blue: 1) }.pixels)
+    }
+
+    /// An empty size gives an empty image, window or none.
+    @Test
+    func anEmptySizeGivesAnEmptyImage() {
+        let image = renderImage(size: .zero) { Color.clear }
+        #expect(image.width == 0)
+        #expect(image.height == 0)
+    }
+}

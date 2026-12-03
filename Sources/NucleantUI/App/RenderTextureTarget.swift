@@ -113,6 +113,12 @@ final class RenderTextureTarget<N: NucleantContainerNode> {
     /// The id the composite is published under (`VulkanRenderDevice.readable`).
     var containerID: Int? { composite?.container.id }
 
+    /// The node in the window's list that draws the composite.
+    var container: N? { composite?.container }
+
+    /// The node of the texture's canvas, drawn before the composite.
+    var canvasContainer: N { base.container }
+
     /// Whether this has anything to do in a frame: a composite to draw, or
     /// nodes a pass retired to free.
     var needsTick: Bool { composite != nil || owesTick }

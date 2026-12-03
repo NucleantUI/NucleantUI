@@ -74,6 +74,11 @@ final class Look: ShaderInput {
         preset = nil
     }
 
+    /// The look as it stands, as a preset to come back to.
+    func asPreset(named name: String) -> Preset {
+        Preset(name: name, colorA: colorA, colorB: colorB, intensity: intensity, speed: speed, scale: scale)
+    }
+
     /// Swap the two colours.
     func swapColors() {
         (colorA, colorB) = (colorB, colorA)
