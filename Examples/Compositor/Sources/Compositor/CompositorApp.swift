@@ -19,9 +19,8 @@
 //    NucleantUI_PyShader). The mix sliders are its input, read through
 //    observation, and are not.
 //  * The **export** goes the other way entirely: `renderImage` draws the
-//    same trees again with no window, by Skia on a Vulkan device of its
-//    own, which is how a document is written out at a size the window
-//    never had.
+//    same trees again, at a size the window never had, and the image is
+//    written out as a PNG file (`RasterImage.writePNG(to:)`).
 //
 
 import Foundation
@@ -450,8 +449,9 @@ private struct Row<Content: View> {
 
 /// The document flattened into one image.
 ///
-/// `renderImage` lays the same trees out at any size and draws them with no
-/// window — which is what an export is. It draws them stacked with their mix
+/// `renderImage` lays the same trees out at any size and draws them into an
+/// image — which is what an export is, once "Save PNG" has written it to a
+/// file. It draws them stacked with their mix
 /// as opacity: the blend modes belong to the composite shader, so this is
 /// deliberately the normal-blended flatten rather than a second
 /// implementation of the shader that would drift from it.
@@ -477,6 +477,8 @@ private struct ExportPane {
                 ForEach([1.0, 2.0, 3.0], id: \.self) { choice in
                     Button("\(Int(choice))×") { document.exportScale = choice }
                 }
+                Button("Save PNG") { document.save(flattened) }
+                    .tint(accent)
             }
             ZStack {
                 Checkerboard()
@@ -493,6 +495,14 @@ private struct ExportPane {
                 .font(.system(size: 11))
                 .foregroundStyle(.secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
+            // Where the file went. A line of its own at a fixed height, so
+            // saving moves nothing above it.
+            Text(document.exportStatus)
+                .font(.system(size: 11))
+                .lineLimit(1)
+                .truncationMode(.middle)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .frame(height: 14)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .padding(18)

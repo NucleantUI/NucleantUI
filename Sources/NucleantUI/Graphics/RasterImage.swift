@@ -6,6 +6,8 @@
 //  so one image can sit behind any number of views and display lists.
 //  `init?(contentsOf:)`, the decoding, is per platform: ImageIO on Apple
 //  (RasterImage+Apple.swift), Skia's SkCodec elsewhere (RasterImage+Skia.swift).
+//  `pngData()` and `writePNG(to:)`, the encoding, are Skia's on all of them
+//  (RasterImage+PNG.swift).
 //
 
 import Foundation
