@@ -67,6 +67,9 @@ struct RenderTextureContent: NodeContent {
         // The image is mapped across the frame where the transform shows it
         // — a stack's slide moves it with the screen.
         let shown = context.compositeFrame(of: rect)
+        // A texture made before any window was up has no image yet: it takes
+        // one here, as it does for a shader sampling it.
+        texture.prepareImage()
         host.renderTextures.place(key: key, texture: texture, rect: shown, clip: clip)
         host.boundaries.noteNested(at: list.commands.count, rect: clip.map { shown.intersection($0) } ?? shown)
     }

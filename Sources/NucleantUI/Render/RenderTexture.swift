@@ -14,10 +14,18 @@
 //  same detach-now, free-later rule, for the same MoltenVK use-after-free
 //  reason.
 //
-//  It is a *snapshot*, not a second live view tree. It renders when it is
-//  asked to (`render()`, `update { }`) and at no other time: see
-//  `OffscreenRender` for why, and `renderImage` for the CPU equivalent that
-//  needs no window at all.
+//  Its view tree is a *snapshot*, not a second live one. It is built and
+//  laid out when it is asked to be (`render()`, `update { }`) and at no other
+//  time: see `OffscreenRender` for why, and `renderImage` for the equivalent
+//  that needs no window at all.
+//
+//  What the tree is drawn onto is the same thing a window's is. The views
+//  Skia draws go into the texture's canvas; a `Shader`, a `.shader` effect, a
+//  `TextureView`, a `ThorCanvas` or another texture shown inside is a render
+//  node of its own, laid out under the texture's own registry and composited
+//  over the canvas into the texture's image (`RenderTextureTarget`). Those
+//  nodes draw frame by frame as they do in a window — a shader's clock runs —
+//  without the tree being walked again.
 //
 
 import CVulkan
@@ -45,10 +53,20 @@ import NucleantVulkan
 /// What a texture is not: a live view. Nothing inside it has input or hit
 /// testing, its `onAppear` never runs, and it does not re-render when state
 /// it read changes — `@State` inside it keeps its value across renders, but
-/// only an explicit `render()` or `update { }` draws again. A `Shader`,
-/// `TextureView` or `ThorCanvas` nested inside draws nothing
-/// (there is no window rect for it to composite into); a `.drawingGroup()` or
-/// `.shader(_:)` inside is flattened into the texture's own canvas.
+/// only an explicit `render()` or `update { }` builds and lays the tree out
+/// again.
+///
+/// What is inside is drawn as it is in a window. A `Shader`, a `.shader(_:)`
+/// effect, a `TextureView`, a `ThorCanvas` and another texture's `view()` each
+/// draw into the texture at their frame, in paint order with the views around
+/// them, and a shader that reads the clock keeps running between renders:
+/// everything showing or sampling the texture sees each of its frames. A
+/// `.drawingGroup()` inside draws straight into the texture, which is a
+/// drawing group already.
+///
+/// A window has to be up for that: a texture rendered before the first one
+/// holds only what its views draw themselves, and is rendered again, whole,
+/// the first time it is shown or sampled.
 @MainActor
 public final class RenderTexture {
 
@@ -73,8 +91,10 @@ public final class RenderTexture {
     /// are still equivalent, so the `@State` inside them survives.
     private let tree: OffscreenRender
 
-    /// How to produce the display list again. Replaced by `update { }`.
-    private var draw: @MainActor () -> DisplayList
+    /// How to produce the display list again, the tree laid out under the
+    /// registry given — the texture's own, or none before a window is up.
+    /// Replaced by `update { }`.
+    private var draw: @MainActor (ShaderSlotRegistry<NucleantRenderNode>?) -> DisplayList
 
     /// What the last render produced, in the texture's own coordinates.
     /// Kept so the texture can be drawn again when it finally finds a GPU —
@@ -85,15 +105,34 @@ public final class RenderTexture {
     /// exists. Recycled a frame after this object goes away.
     private var canvas: RenderNodeManager<NucleantRenderNode>.CanvasNode?
 
-    /// The image a placement borrows and a shader samples.
+    /// The registry the tree is laid out under and the composite of the
+    /// render nodes it places — taken with the canvas. It holds an image only
+    /// while the tree has such nodes.
+    private var target: RenderTextureTarget<NucleantRenderNode>?
+
+    /// The tree was last walked with no registry to lay it out under: no
+    /// window was up, so a shader or a node inside claimed nothing and drew
+    /// nothing. Walked again when the texture takes its canvas.
+    private var walkedWithoutRegistry = false
+
+    /// The image a placement borrows and a shader samples: the composite of
+    /// the canvas and the tree's render nodes while it has any, the canvas
+    /// itself otherwise. Both are the texture's size, and which one it is
+    /// changes only when a render's tree gains its first node or loses its
+    /// last — whoever holds the view is pointed at the other then
+    /// (`ShaderSlotRegistry.textureImageDidChange`).
     var gpuImage: (image: VkImage, view: VkImageView, width: Int, height: Int)? {
         guard let canvas else { return nil }
+        if let composed = target?.image {
+            return (composed.image, composed.view, canvas.width, canvas.height)
+        }
         return (canvas.node.image, canvas.node.imageView, canvas.width, canvas.height)
     }
 
-    /// The container id the canvas composites under — what `engine.renderDevice.readable`
-    /// is keyed by, and so how `image()` knows the GPU has drawn it.
-    var canvasID: Int? { canvas?.container.id }
+    /// The container id the image is published under — what
+    /// `engine.renderDevice.readable` is keyed by, and so how `image()` knows
+    /// the GPU has drawn it: the composite's, or the canvas's.
+    var canvasID: Int? { target?.containerID ?? canvas?.container.id }
 
     /// A shader asked to render into this texture (`shader.render(into:)`):
     /// its module and its input's bytes as they were when it was asked. Run
@@ -112,7 +151,7 @@ public final class RenderTexture {
         self.size = size
         self.scale = scale
         self.tree = tree
-        self.draw = { tree.list(of: content(), size: size) }
+        self.draw = { registry in tree.list(of: content(), size: size, registry: registry) }
         render()
     }
 
@@ -142,25 +181,68 @@ public final class RenderTexture {
     public func update<Content: View>(@ViewBuilder _ content: @escaping () -> Content) {
         let tree = self.tree
         let size = self.size
-        draw = { tree.list(of: content(), size: size) }
+        draw = { registry in tree.list(of: content(), size: size, registry: registry) }
         render()
     }
 
     private func drawNow() {
         // The view is what was asked for last, over any shader before it.
         pendingShader = nil
-        content = draw()
+        // Before the walk: the tree is laid out under the texture's own
+        // registry, which comes with its canvas.
+        attach()
+        content = draw(target?.registry)
+        walkedWithoutRegistry = target == nil
         // Counted here, not after the canvas draw: the content is what a
         // shader reading this texture is behind, and a texture rendered
         // before any window existed has new content just the same.
         generation += 1
-        attach()
         guard let canvas else { return }
         canvas.render(content, at: "texture")
         hasContent = true
+        if let target { settle(target, imageChanged: target.passDidEnd()) }
         // Placements already put down this pass were told `hasContent` as it
         // was *before* this render; a queued render lands after them.
         ShaderHost.attached?.renderTextures.textureDidRender(self)
+    }
+
+    /// After a pass over the tree, or its nodes being taken out: the target
+    /// draws in the frames that follow, in its order among the others, and if
+    /// the texture has another image now — its tree gained its first render
+    /// node or lost its last — everything holding the old one is pointed at
+    /// the new before the old is freed.
+    private func settle(_ target: RenderTextureTarget<NucleantRenderNode>, imageChanged: Bool) {
+        guard let window = ShaderHost.attached else { return }
+        window.renderTextures.targetDidPass(target)
+        guard imageChanged else { return }
+        window.textureImageDidChange(self)
+        target.releaseRetired()
+    }
+
+    /// The window whose GPU the texture was drawn on has gone, and the
+    /// canvas and the target with it. The texture is as one made before any
+    /// window was up: it keeps its tree and its display list, and takes a
+    /// canvas again — and is walked again — when another window shows it.
+    func detach() {
+        canvas = nil
+        target = nil
+        hasContent = false
+        walkedWithoutRegistry = true
+    }
+
+    /// Take the render nodes out of the tree: the texture is its canvas
+    /// alone again. For a shader rendered into the texture, which replaces
+    /// what the view tree drew.
+    func dropNodes() {
+        guard let target else { return }
+        settle(target, imageChanged: target.clear())
+    }
+
+    /// One of the tree's render nodes draws this frame, and the composite
+    /// with it: new pixels, for whatever shows or samples the texture.
+    func targetWillDraw() {
+        hasContent = true
+        generation += 1
     }
 
     /// Make sure there is an image to bind, without walking the view tree.
@@ -180,6 +262,19 @@ public final class RenderTexture {
         canvas.render(content, at: "texture")
         hasContent = !content.commands.isEmpty
         generation += 1
+        // The list held is from a walk no registry stood behind: whatever
+        // draws through a render node is missing from it. Walked again, at
+        // the end of the pass this is called from — unless a shader has been
+        // rendered into the texture since, which is what it holds then.
+        guard walkedWithoutRegistry else { return }
+        if let pass = ShaderHost.current {
+            pass.renderTextures.queue { [weak self] in
+                guard let self, self.pendingShader == nil else { return }
+                self.drawNow()
+            }
+        } else {
+            drawNow()
+        }
     }
 
     /// A shader's output was copied into the image: it holds pixels, and
@@ -195,12 +290,15 @@ public final class RenderTexture {
     /// list and gets its image here instead.
     private func attach() {
         guard canvas == nil, let registry = ShaderHost.attached else { return }
-        canvas = registry.renderTextures.makeBacking(
+        guard let backing = registry.renderTextures.makeBacking(
             for: self,
             width: pixelWidth,
             height: pixelHeight,
-            scale: scale
-        )
+            scale: scale,
+            window: registry
+        ) else { return }
+        canvas = backing.canvas
+        target = backing.target
     }
 
     // MARK: - Out

@@ -118,8 +118,14 @@ final class RenderNodeManager<N: NucleantContainerNode> {
 
     private unowned let engine: VulkanRenderEngine<N>
 
-    /// How this build's canvases are made — Skia's or ThorVG's.
-    private let backend: CanvasBackend<N>
+    /// The list these nodes are drawn and composited in: the window's, or a
+    /// render texture's own.
+    let list: RenderNodeList<N>
+
+    /// How this build's canvases are made — Skia's or ThorVG's. A texture's
+    /// manager draws through its window's, so there is one Skia context for
+    /// the window and everything rendered inside it.
+    let backend: CanvasBackend<N>
 
     /// The `ThorCanvas` views' nodes, ThorVG in every build.
     private(set) lazy var thorCanvases = ThorCanvasNodes(engine: engine, manager: self)
@@ -170,9 +176,35 @@ final class RenderNodeManager<N: NucleantContainerNode> {
     private var paintOrders: [Int: Int] = [:]
     private var paintCounter = 0
 
+    /// Between `beginPass` and `endPass`: this pass's paint order is still
+    /// being written, so the list is not sorted by it yet.
+    private var isInPass = false
+
+    /// Whether a view placed a node this pass — what says a render texture's
+    /// tree has nodes to composite, and not just the canvases behind them.
+    private(set) var placedNodesThisPass = false
+
+    /// Nodes no view places that still have an order among themselves: a
+    /// render texture's composite comes after the composite of every
+    /// texture its tree shows or samples. By container id; the value is how
+    /// many textures deep it reads. They are drawn after everything else no
+    /// view places — the texture canvases they composite — and before every
+    /// node a view does place, which may show or sample them.
+    private var standingOrders: [Int: Int] = [:]
+
+    /// The window's nodes, in the engine's list.
     init(engine: VulkanRenderEngine<N>) {
         self.engine = engine
+        self.list = RenderNodeList(windowOf: engine)
         self.backend = CanvasBackend(engine: engine)
+    }
+
+    /// The nodes of a tree drawn into a render texture, in a list of their
+    /// own, on `window`'s engine and canvas backend.
+    init(textureIn window: RenderNodeManager<N>) {
+        self.engine = window.engine
+        self.list = RenderNodeList(textureOn: window.engine)
+        self.backend = window.backend
     }
 
     // MARK: - Layout-pass lifecycle
@@ -184,6 +216,8 @@ final class RenderNodeManager<N: NucleantContainerNode> {
         thorCanvases.beginPass()
         paintOrders.removeAll(keepingCapacity: true)
         paintCounter = 0
+        isInPass = true
+        placedNodesThisPass = false
     }
 
     /// The next position in this pass's paint order. Taken by everything
@@ -199,6 +233,22 @@ final class RenderNodeManager<N: NucleantContainerNode> {
     /// updates nodes in list order, so the canvas must be drawn first.
     func composite(_ container: N, at order: Int, layer: Bool = false) {
         paintOrders[container.id] = order * 2 + (layer ? 0 : 1)
+        // The painter files itself below every view (-1); it is no view's.
+        if order >= 0 { placedNodesThisPass = true }
+    }
+
+    /// Keep `container` — a node no view places — after every such node
+    /// standing at a lower `depth`, from now on. Sorted in at once, unless a
+    /// pass is under way, whose end sorts the list anyway.
+    func stand(_ container: N, at depth: Int) {
+        guard standingOrders[container.id] != depth else { return }
+        standingOrders[container.id] = depth
+        if !isInPass { sortList() }
+    }
+
+    /// The node at `id` has left the list: its standing order goes with it.
+    func endStanding(id: Int) {
+        standingOrders[id] = nil
     }
 
     /// Retire the nodes no view pulled this pass: their views left the tree.
@@ -220,13 +270,25 @@ final class RenderNodeManager<N: NucleantContainerNode> {
     /// top — so without this a node created later would sit over one that
     /// the tree draws after it.
     func endPass() {
+        isInPass = false
         guard !paintOrders.isEmpty else { return }
+        sortList()
+    }
+
+    /// The list in paint order, by what the last pass filed: what no view
+    /// placed first, then what stands in an order of its own (`stand`), then
+    /// every node and slot as it was placed.
+    private func sortList() {
+        let nodes = list.nodes
         // Ranked once each, and by the current position second, so the
         // sort is stable whatever the standard library's happens to be.
         var ranked: [Ranked] = []
-        ranked.reserveCapacity(engine.nodes.count)
-        for (offset, node) in engine.nodes.enumerated() {
-            ranked.append(Ranked(order: paintOrders[node.id] ?? -1, offset: offset, node: node))
+        ranked.reserveCapacity(nodes.count)
+        for (offset, node) in nodes.enumerated() {
+            let order = paintOrders[node.id]
+                ?? standingOrders[node.id].map { Self.standingBase + $0 }
+                ?? Int.min
+            ranked.append(Ranked(order: order, offset: offset, node: node))
         }
         ranked.sort()
         var changed = false
@@ -235,9 +297,13 @@ final class RenderNodeManager<N: NucleantContainerNode> {
             break
         }
         if changed {
-            engine.nodes = ranked.map(\.node)
+            list.nodes = ranked.map(\.node)
         }
     }
+
+    /// Where the standing orders start: above every node no view places,
+    /// far below the painter (-1) and every placed node (0 and up).
+    private static var standingBase: Int { Int.min / 2 }
 
     private struct Ranked: Comparable {
         let order: Int
@@ -331,7 +397,7 @@ final class RenderNodeManager<N: NucleantContainerNode> {
                 node.content = nil
                 node.used = true
                 node.container.needsRender = true
-                engine.append(node.container)
+                list.append(node.container)
                 return node
             }
             // Left at its old size, which is no use here — replace it.
@@ -351,7 +417,7 @@ final class RenderNodeManager<N: NucleantContainerNode> {
     private func makeCanvasNode(width: Int, height: Int) -> CanvasNode? {
         let started = PerfTrace.isVerbose ? DispatchTime.now().uptimeNanoseconds : 0
         guard let made = backend.makeCanvas(width: width, height: height) else { return nil }
-        engine.append(made.container)
+        list.append(made.container)
         made.renderer.scale = scale
         let node = CanvasNode(node: made.node, container: made.container, renderer: made.renderer, width: width, height: height)
         PerfTrace.trace("canvas node \(width)x\(height): \(PerfTrace.millis(since: started))")
@@ -375,8 +441,7 @@ final class RenderNodeManager<N: NucleantContainerNode> {
     /// image. Taking it out of `engine.nodes` stops it compositing at once,
     /// which is all that has to happen now.
     func retire(_ node: CanvasNode) {
-        engine.nodes.removeAll { $0.id == node.container.id }
-        engine.invalidateComposite(id: node.container.id)
+        list.remove(id: node.container.id)
         pendingDestroy.append(node)
     }
 
@@ -454,7 +519,7 @@ final class RenderNodeManager<N: NucleantContainerNode> {
         if let index = spareImages.firstIndex(where: { $0.width == width && $0.height == height }) {
             let entry = spareImages.remove(at: index)
             entry.used = true
-            engine.append(entry.container)
+            list.append(entry.container)
             return entry
         }
         let node: ImageNode<N>
@@ -470,15 +535,14 @@ final class RenderNodeManager<N: NucleantContainerNode> {
         // Nothing to draw at frame time; the composite samples it once
         // `readable` says the first copy landed.
         container.needsRender = false
-        engine.append(container)
+        list.append(container)
         return ImageEntry(node: node, container: container)
     }
 
     /// As `retire(_:)` for canvas nodes: out of the engine now, freed or
     /// pooled at `releasePending`.
     private func retire(_ entry: ImageEntry) {
-        engine.nodes.removeAll { $0.id == entry.container.id }
-        engine.invalidateComposite(id: entry.container.id)
+        list.remove(id: entry.container.id)
         entry.pending = nil
         entry.damage = nil
         // A copy not yet recorded would land in an image about to be freed.

@@ -21,6 +21,7 @@
 //
 
 import CVulkan
+import VulkanCore
 import NucleantVulkan
 
 @MainActor
@@ -31,14 +32,30 @@ final class RenderTextureManager<N: NucleantContainerNode> {
     /// the same ones every other per-view node goes through.
     private unowned let renderNodes: RenderNodeManager<N>
 
-    /// One live texture's canvas. `texture` is weak: the texture is the
-    /// owner, and its going away is what releases this.
+    /// One live texture's canvas, and what draws the render nodes of its
+    /// tree. `texture` is weak: the texture is the owner, and its going away
+    /// is what releases this.
     private struct Backing {
         weak var texture: RenderTexture?
         let canvas: RenderNodeManager<N>.CanvasNode
+        let target: RenderTextureTarget<N>
     }
 
     private var backings: [Backing] = []
+
+    /// The targets by their texture, for the order they draw in.
+    private var targets: [ObjectIdentifier: RenderTextureTarget<N>] = [:]
+
+    /// The targets with something to do in a frame — a composite to draw,
+    /// retired nodes to free — innermost first: a texture after every
+    /// texture its tree shows or samples.
+    private var ticking: [RenderTextureTarget<N>] = []
+
+    /// The render pass and the pipeline every texture's composite draws
+    /// with, made with the first: one node's image over a rect of the
+    /// target, premultiplied, as a window composites its nodes.
+    private var composite: (pass: ColorAttachmentPass, pipeline: CompositePipeline)?
+    private var compositeFailed = false
 
     /// The live textures a shader has asked to render into.
     var waitingForShader: [RenderTexture] {
@@ -52,6 +69,8 @@ final class RenderTextureManager<N: NucleantContainerNode> {
     final class Placement {
         let node: RenderTextureNode<N>
         let container: N
+        /// The texture shown. Weak: a placement never keeps one alive.
+        weak var texture: RenderTexture?
         /// The image view the engine's composite descriptor set was built
         /// with — it caches per slot id, so a changed handle has to invalidate
         /// it rather than just being written here.
@@ -90,12 +109,18 @@ final class RenderTextureManager<N: NucleantContainerNode> {
     /// Never composited to the window — a texture is shown through its
     /// placements, or sampled by a shader, and never by being a node of its
     /// own in the swapchain.
+    ///
+    /// With it comes the texture's target: the registry its tree is laid out
+    /// under and the composite of the nodes that tree places, `window` being
+    /// the registry this manager is part of. It holds no GPU object until a
+    /// pass over the tree places a node.
     func makeBacking(
         for texture: RenderTexture,
         width: Int,
         height: Int,
-        scale: Double
-    ) -> RenderNodeManager<N>.CanvasNode? {
+        scale: Double,
+        window: ShaderSlotRegistry<N>
+    ) -> (canvas: RenderNodeManager<N>.CanvasNode, target: RenderTextureTarget<N>)? {
         guard let canvas = renderNodes.acquire(width: width, height: height) else {
             nucleantLogError("NucleantUI: render texture canvas (\(width)x\(height)) failed\n")
             return nil
@@ -105,8 +130,126 @@ final class RenderTextureManager<N: NucleantContainerNode> {
         // leaves this canvas alone when the display scale changes, because it
         // is not one of its per-view nodes.
         canvas.renderer.scale = scale
-        backings.append(Backing(texture: texture, canvas: canvas))
-        return canvas
+        let target = RenderTextureTarget(
+            texture: texture,
+            base: canvas,
+            scale: scale,
+            window: window,
+            manager: self,
+            engine: engine
+        )
+        backings.append(Backing(texture: texture, canvas: canvas, target: target))
+        targets[ObjectIdentifier(texture)] = target
+        return (canvas, target)
+    }
+
+    // MARK: - Targets
+
+    /// The pass and pipeline a texture's composite draws with, or `nil`,
+    /// logged once, when they can't be made.
+    func compositeResources() -> (pass: ColorAttachmentPass, pipeline: CompositePipeline)? {
+        if let composite { return composite }
+        guard !compositeFailed else { return nil }
+        do {
+            let pass = try ColorAttachmentPass(device: engine.device)
+            guard let renderPass = pass.renderPass else { throw VulkanCoreError.pipeline }
+            let shader = CompositePipeline.nodeImageShader
+            let pipeline = try CompositePipeline(
+                context: engine,
+                slotCount: 1,
+                renderPass: renderPass,
+                vertSPIRV: shader.words,
+                fragSPIRV: shader.words,
+                vertexEntryPoint: shader.vertexEntryPoint,
+                fragmentEntryPoint: shader.fragmentEntryPoint,
+                firstBinding: shader.imageBinding,
+                pipelineCache: engine.renderDevice.pipelineCache
+            )
+            composite = (pass, pipeline)
+            return composite
+        } catch {
+            compositeFailed = true
+            nucleantLogError(
+                "NucleantUI: render texture composite pipeline failed: \(error) — "
+                + "shaders and nodes inside a texture are not drawn\n"
+            )
+            return nil
+        }
+    }
+
+    /// A pass over `target`'s tree is over: it draws in the frames from here
+    /// on while it has nodes, after every texture its tree reads.
+    func targetDidPass(_ target: RenderTextureTarget<N>) {
+        if target.needsTick, !ticking.contains(where: { $0 === target }) {
+            ticking.append(target)
+        }
+        orderTargets()
+    }
+
+    /// Stand every target one deeper than the deepest target it reads, and
+    /// tick them in that order. To a fixed point: a texture that took nodes
+    /// of its own moves everything reading it. Bounded, so two textures that
+    /// show each other settle on an order rather than chasing one.
+    private func orderTargets() {
+        guard !ticking.isEmpty else { return }
+        var depths: [ObjectIdentifier: Int] = [:]
+        for target in ticking { depths[ObjectIdentifier(target)] = 0 }
+        for _ in 0..<ticking.count {
+            var changed = false
+            for target in ticking {
+                var depth = 0
+                for texture in target.reads {
+                    guard let read = targets[ObjectIdentifier(texture)], read !== target,
+                          let below = depths[ObjectIdentifier(read)]
+                    else { continue }
+                    depth = max(depth, below + 1)
+                }
+                if depths[ObjectIdentifier(target)] != depth {
+                    depths[ObjectIdentifier(target)] = depth
+                    changed = true
+                }
+            }
+            if !changed { break }
+        }
+        for target in ticking {
+            target.stand(at: depths[ObjectIdentifier(target)] ?? 0)
+        }
+        // Stable for equal depths: `sort` is not, and an order that changed
+        // for no reason is a frame drawn out of step.
+        ticking = ticking.enumerated()
+            .sorted { $0.element.depth != $1.element.depth ? $0.element.depth < $1.element.depth : $0.offset < $1.offset }
+            .map(\.element)
+    }
+
+    /// Each texture's part of the frame, innermost first: its shaders'
+    /// clocks, and a composite when one of its nodes draws. A texture that
+    /// draws is new content to whatever shows or samples it — placements are
+    /// told here; the shaders of the registry this is part of, by its `tick`.
+    /// Returns whether any texture draws this frame.
+    func tickTargets(_ delta: Double, pointer: Point) -> Bool {
+        guard !ticking.isEmpty else { return false }
+        var drew = false
+        for target in ticking {
+            guard target.tick(delta, pointer: pointer), let texture = target.texture else { continue }
+            texture.targetWillDraw()
+            textureDidRender(texture)
+            drew = true
+        }
+        if ticking.contains(where: { !$0.needsTick }) {
+            ticking.removeAll { !$0.needsTick }
+        }
+        return drew
+    }
+
+    /// Every texture a placement of this manager shows.
+    var placedTextures: [RenderTexture] {
+        placements.values.compactMap(\.texture)
+    }
+
+    /// Run `body` on the registry of every texture's tree — for what the
+    /// window's registry does to its own slots and a texture's has to do too.
+    func forEachTargetRegistry(_ body: (ShaderSlotRegistry<N>) -> Void) {
+        for target in ticking { body(target.registry) }
     }
 
     // MARK: - Placements
@@ -139,7 +282,7 @@ final class RenderTextureManager<N: NucleantContainerNode> {
                 placement.boundView = image.view
                 // The engine caches a composite descriptor set per slot id and
                 // never re-reads the image view for one it already has.
-                engine.invalidateComposite(id: placement.container.id)
+                renderNodes.list.invalidateComposite(id: placement.container.id)
             }
         } else {
             let node = RenderTextureNode<N>(
@@ -153,10 +296,11 @@ final class RenderTextureManager<N: NucleantContainerNode> {
                 context: .renderTexture(node)
             )
             container.observeContext()
-            engine.append(container)
+            renderNodes.list.append(container)
             placement = Placement(node: node, container: container)
             placements[key] = placement
         }
+        placement.texture = texture
 
         placement.node.hasContent = texture.hasContent
         placement.container.needsRender = true
@@ -202,14 +346,33 @@ final class RenderTextureManager<N: NucleantContainerNode> {
         queued.append(work)
     }
 
-    /// Every placement showing `texture` now has content to composite. A
+    /// Every placement showing `texture` now has content to composite — in
+    /// this manager's tree and in the tree of every texture that shows it. A
     /// render queued from inside a pass lands after the placements were put
     /// down, so they were told what was true before it.
+    ///
+    /// And the image itself may be another one: a texture whose tree took
+    /// render nodes of its own, or lost them, is its composite or its canvas
+    /// accordingly (`RenderTexture.gpuImage`). A placement is pointed at it
+    /// here rather than at its next pass, which may never come.
     func textureDidRender(_ texture: RenderTexture) {
         guard let image = texture.gpuImage else { return }
-        for placement in placements.values where placement.boundView == image.view {
+        for placement in placements.values where placement.texture === texture {
+            if placement.boundView != image.view {
+                placement.node.rebind(
+                    image: image.image,
+                    imageView: image.view,
+                    width: UInt32(image.width),
+                    height: UInt32(image.height)
+                )
+                placement.boundView = image.view
+                renderNodes.list.invalidateComposite(id: placement.container.id)
+            }
             placement.node.hasContent = texture.hasContent
             placement.container.needsRender = true
+        }
+        for target in ticking {
+            target.registry.renderTextures.textureDidRender(texture)
         }
     }
 
@@ -228,9 +391,7 @@ final class RenderTextureManager<N: NucleantContainerNode> {
     }
 
     private func retire(_ placement: Placement) {
-        let id = placement.container.id
-        engine.nodes.removeAll { $0.id == id }
-        engine.invalidateComposite(id: id)
+        renderNodes.list.remove(id: placement.container.id)
         pendingDestroy.append(placement)
     }
 
@@ -250,16 +411,38 @@ final class RenderTextureManager<N: NucleantContainerNode> {
         }
         guard backings.contains(where: { $0.texture == nil }) else { return }
         for backing in backings where backing.texture == nil {
+            backing.target.destroy()
             renderNodes.retire(backing.canvas)
         }
         backings.removeAll { $0.texture == nil }
+        // By what is left, not by the textures that went: a texture made
+        // since may stand where a released one did.
+        targets.removeAll(keepingCapacity: true)
+        for backing in backings {
+            if let texture = backing.texture { targets[ObjectIdentifier(texture)] = backing.target }
+        }
+        ticking.removeAll { $0.texture == nil }
     }
 
     func destroyAll() {
         for placement in placements.values { retire(placement) }
         placements.removeAll()
-        for backing in backings { renderNodes.retire(backing.canvas) }
+        for backing in backings {
+            backing.target.destroy()
+            renderNodes.retire(backing.canvas)
+            // The canvas is going back to a pool that is about to be freed:
+            // a texture that outlives this window must not draw into it.
+            backing.texture?.detach()
+        }
         backings.removeAll()
+        targets.removeAll()
+        ticking.removeAll()
+        if composite != nil {
+            // The pipeline goes with the registry; nothing in flight may
+            // still be drawing with it.
+            vkDeviceWaitIdle(engine.device)
+            composite = nil
+        }
         releasePending()
     }
 }

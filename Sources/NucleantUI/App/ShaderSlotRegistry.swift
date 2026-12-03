@@ -97,7 +97,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         /// same way — the texture owns the image and frees it — so a texture
         /// that got a new one gets a new slot.
         let contentTexture: RenderTexture?
-        let contentTextureView: VkImageView?
+        var contentTextureView: VkImageView?
         /// That texture's `generation` when the shader last ran, so a texture
         /// that rendered again re-dispatches a static shader over it.
         var contentGeneration: Int
@@ -240,6 +240,29 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         self.renderTextures = RenderTextureManager(engine: engine, renderNodes: renderNodes)
         // What a `RenderTexture` made outside any pass reaches for.
         ShaderHost.attached = self as? ShaderSlotRegistry<NucleantRenderNode>
+    }
+
+    /// The registry of a tree drawn into a `RenderTexture`: everything a
+    /// window's has — slots, canvases, image nodes, texture views, texture
+    /// placements — with its nodes in a list of their own, which the
+    /// texture's `RenderTextureTarget` draws and composites into the
+    /// texture's image. On `window`'s engine, at the texture's own `scale`.
+    ///
+    /// A texture's canvas is still the window registry's: `ShaderHost.attached`
+    /// stays the window's, and this one is only ever the registry of a pass
+    /// (`ShaderHost.current`).
+    init(textureIn window: ShaderSlotRegistry<N>, scale: Double) {
+        self.engine = window.engine
+        self.renderNodes = RenderNodeManager(textureIn: window.renderNodes)
+        self.painter = NodePainter(engine: engine, nodes: renderNodes)
+        self.boundaries = RenderBoundaries(nodes: renderNodes, painter: painter)
+        self.textures = TextureNodeManager(engine: engine, renderNodes: renderNodes)
+        self.textures.window = window.textures.window
+        self.renderTextures = RenderTextureManager(engine: engine, renderNodes: renderNodes)
+        self.scale = scale
+        // `didSet` does not run for a property set in `init`.
+        renderNodes.scale = scale
+        painter.scale = scale
     }
 
     // MARK: - Layout-pass lifecycle
@@ -626,7 +649,39 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         // this a static composite shows the pixels its textures held when it
         // was built and never looks again. The texture's canvas is unplaced,
         // so the engine draws it before any shader samples it this frame.
-        for slot in slots.values where slot.used {
+        noteTextureRenders()
+        renderNodes.retireUnused()
+        boundaries.endPass()
+        painter.paintPending()
+        renderNodes.endPass()
+    }
+
+    /// Run again every shader reading a `RenderTexture` that has drawn since
+    /// the shader last ran, and point it at the texture's image if that is
+    /// another one now.
+    ///
+    /// A texture draws when it is asked to and, when its tree has render
+    /// nodes of its own, whenever one of them does — neither of which is a
+    /// pass over the view holding this shader. And a texture whose tree gains
+    /// or loses its nodes changes image (`RenderTexture.gpuImage`): the
+    /// descriptor set snapshots the handle it was written with, so it is
+    /// written again here rather than left for a pass that may never come.
+    func noteTextureRenders() {
+        for slot in slots.values {
+            guard !slot.textures.isEmpty || slot.contentTexture != nil else { continue }
+            // Every binding is written together: a set is rewritten with the
+            // bindings it was built for.
+            if let named = slot.textures.imageInputs {
+                let contentView = slot.contentTexture?.gpuImage?.view
+                let contentMoved = contentView != nil && contentView != slot.contentTextureView
+                if contentMoved || slot.textureViews != named.map(\.imageView) {
+                    let content = contentMoved
+                        ? contentView.map { [ShaderImageInput.content($0)] } ?? []
+                        : slot.boundInputs.filter { $0.binding < 4 }
+                    if contentMoved { slot.contentTextureView = contentView }
+                    rebind(slot, to: content + named)
+                }
+            }
             if slot.textureGenerations != slot.textures.generations {
                 slot.textureGenerations = slot.textures.generations
                 slot.container.needsRender = true
@@ -636,10 +691,28 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
                 slot.container.needsRender = true
             }
         }
-        renderNodes.retireUnused()
-        boundaries.endPass()
-        painter.paintPending()
-        renderNodes.endPass()
+    }
+
+    /// `texture` has another image than it had: its tree took its first
+    /// render node, or lost its last (`RenderTexture.gpuImage`). Every
+    /// placement and every shader holding the old one — in this registry's
+    /// tree and in every texture's — is pointed at the new, now: the old is
+    /// freed next.
+    func textureImageDidChange(_ texture: RenderTexture) {
+        renderTextures.textureDidRender(texture)
+        noteTextureRenders()
+        renderTextures.forEachTargetRegistry { $0.noteTextureRenders() }
+    }
+
+    /// Every `RenderTexture` a slot of this registry reads: the ones its
+    /// shaders sample by name, and the ones they run over.
+    var sampledTextures: [RenderTexture] {
+        var found: [RenderTexture] = []
+        for slot in slots.values {
+            found.append(contentsOf: slot.textures.inputs.map(\.texture))
+            if let texture = slot.contentTexture { found.append(texture) }
+        }
+        return found
     }
 
     /// Take a slot out of the engine now and queue its GPU objects for
@@ -647,9 +720,10 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
     /// and readable marker — `remove(id:)` would do this too, but it also
     /// frees the node, which is exactly what is being deferred.
     private func retire(_ slot: Slot) {
-        let ids = [slot.container.id, slot.layer?.container.id].compactMap { $0 }
-        engine.nodes.removeAll { ids.contains($0.id) }
-        for id in ids { engine.invalidateComposite(id: id) }
+        renderNodes.list.remove(id: slot.container.id)
+        if let layer = slot.layer {
+            renderNodes.list.remove(id: layer.container.id)
+        }
         pendingDestroy.append(slot)
     }
 
@@ -675,7 +749,13 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         textures.releasePending()
         painter.frameWillDraw()
         renderPendingShaders()
-        guard !slots.isEmpty else { return false }
+        // The textures whose trees have render nodes of their own: each is
+        // a frame of its own inside this one — its shaders' clocks, its
+        // changed inputs — and draws again when one of its nodes does. Before
+        // this registry's slots, which may sample what those draw.
+        let texturesDrew = renderTextures.tickTargets(delta, pointer: pointer)
+        if texturesDrew { noteTextureRenders() }
+        guard !slots.isEmpty else { return texturesDrew }
         uploadChangedInputs()
         for slot in slots.values {
             slot.elapsed += delta
@@ -817,6 +897,9 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         }
         var rendered = false
         for texture in renderTextures.waitingForShader {
+            // The shader's output is the texture now: what its view tree
+            // drew through render nodes of its own goes, as its canvas's does.
+            texture.dropNodes()
             guard let request = texture.pendingShader,
                   let image = texture.gpuImage,
                   let canvasID = texture.canvasID,
@@ -857,16 +940,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         guard rendered else { return }
         // A shader sampling one of those textures has new input, with no pass
         // to tell it — the same check `endPass` makes.
-        for slot in slots.values {
-            if slot.textureGenerations != slot.textures.generations {
-                slot.textureGenerations = slot.textures.generations
-                slot.container.needsRender = true
-            }
-            if let texture = slot.contentTexture, slot.contentGeneration != texture.generation {
-                slot.contentGeneration = texture.generation
-                slot.container.needsRender = true
-            }
-        }
+        noteTextureRenders()
     }
 
     /// The texture's shader node, rebuilt if the module, the size or the
@@ -1141,7 +1215,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
             container.observeContext()
             // After the layer's canvas node, so the engine draws the canvas
             // before the shader samples it.
-            engine.append(container)
+            renderNodes.list.append(container)
 
             return Slot(
                 backend: backend,
@@ -1158,7 +1232,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         } catch {
             nucleantLogError("NucleantUI: shader node build (\(width)x\(height)) failed: \(error)\n")
             if let layer {
-                engine.nodes.removeAll { $0.id == layer.container.id }
+                renderNodes.list.remove(id: layer.container.id)
                 recycle(layer)
             }
             return nil
@@ -1222,7 +1296,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
     }
 
     /// How a slot's image is written.
-    private enum ImageUsage {
+    enum ImageUsage {
         /// By a compute dispatch: `STORAGE`, left in GENERAL.
         case storage
         /// By a render pass: `COLOR_ATTACHMENT`, left in UNDEFINED for the
@@ -1243,7 +1317,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
     /// isn't reachable from the render engine. RGBA8 rather than BGRA8: storage
     /// support for it is universal, and the composite samples through a view so
     /// the channel order never has to match the swapchain's.
-    private func makeImage(
+    func makeImage(
         width: Int,
         height: Int,
         usage: ImageUsage

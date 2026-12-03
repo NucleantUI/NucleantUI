@@ -150,7 +150,7 @@ final class TextureNodeManager<N: NucleantContainerNode> {
                 context: .externalTexture(node)
             )
             container.observeContext()
-            engine.append(container)
+            renderNodes.list.append(container)
             entry = Entry(
                 texture: ViewTexture(
                     node: node, container: container, engine: engine,
@@ -216,8 +216,7 @@ final class TextureNodeManager<N: NucleantContainerNode> {
     /// its source hears it is gone. Freed at `releasePending`.
     private func retire(_ entry: Entry) {
         let id = entry.texture.container.id
-        engine.nodes.removeAll { $0.id == id }
-        engine.invalidateComposite(id: id)
+        renderNodes.list.remove(id: id)
         entry.texture.isAttached = false
         let lost = entry.didDisappear
         let texture = entry.texture

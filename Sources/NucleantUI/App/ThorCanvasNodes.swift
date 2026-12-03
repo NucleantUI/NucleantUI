@@ -194,7 +194,7 @@ extension RenderNodeManager {
                     node.renderedSize = .zero
                     node.used = true
                     node.container.needsRender = true
-                    engine.append(node.container)
+                    manager.list.append(node.container)
                     return node
                 }
                 // Left at its old size, which is no use here — replace it.
@@ -208,7 +208,7 @@ extension RenderNodeManager {
             }
             let container = N(id: Int.random(in: Int.min...Int.max), context: .thor(thor))
             container.observeContext()
-            engine.append(container)
+            manager.list.append(container)
             let node = ThorCanvasNode(node: thor, container: container, width: width, height: height)
             node.thorContext.scale = scale
             PerfTrace.trace("ThorCanvas node \(width)x\(height): \(PerfTrace.millis(since: started))")
@@ -229,8 +229,7 @@ extension RenderNodeManager {
         /// Out of the engine now; freed or pooled at `releasePending`, outside
         /// any recording — command buffers in flight still reference its image.
         private func retire(_ node: ThorCanvasNode) {
-            engine.nodes.removeAll { $0.id == node.container.id }
-            engine.invalidateComposite(id: node.container.id)
+            manager.list.remove(id: node.container.id)
             pendingDestroy.append(node)
         }
 
