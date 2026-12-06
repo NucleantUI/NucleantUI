@@ -165,11 +165,33 @@ struct StackContent: NodeContent {
         // exception is a run of fixed children: that is as immovable as a
         // fixed `.frame`, and reports its true extent so the stack around it
         // sizes the rest around *that* rather than around an equal share.
+        // The same holds for what any run cannot give up: a fixed label, a
+        // spacer's least length and a fixed control are that long however
+        // little they are offered, and a stack reporting less would be
+        // taken for one that can be squeezed — a `Spacer` beside it would
+        // get the room it needs.
         let isFixedRun = children.allSatisfy { $0.flexibility(along: axis) == .fixed }
-        if let limit = proposal[axis], !isFixedRun { total[axis] = min(total[axis], max(limit, 0)) }
+        if let limit = proposal[axis], !isFixedRun, total[axis] > max(limit, 0) {
+            let least = leastLength(of: children, proposal: proposal, cache: cache) + totalSpacing
+            total[axis] = min(total[axis], max(limit, least))
+        }
         if let limit = proposal[crossAxis] { total[crossAxis] = min(total[crossAxis], max(limit, 0)) }
 
         return LayoutResult(proposal: proposal, sizes: sizes, proposals: proposals, total: total)
+    }
+
+    /// How long the children are together when each is offered nothing
+    /// along the axis: what the stack cannot get shorter than. Asked only of
+    /// a run that came out longer than it was offered, and read from the
+    /// ranges the children were sorted by when they were kept for this
+    /// proposal.
+    private func leastLength(of children: [ViewNode], proposal: ProposedSize, cache: StackRunCache) -> Double {
+        if let kept = cache.stretch, kept.cross == proposal[axis.cross], kept.ranges.count == children.count {
+            return kept.ranges.reduce(0) { $0 + $1.min }
+        }
+        var least = proposal
+        least[axis] = 0
+        return children.reduce(0) { $0 + $1.sizeThatFits(least)[axis] }
     }
 
     /// The order the children are offered space in, as SwiftUI's stacks
