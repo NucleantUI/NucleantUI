@@ -1492,9 +1492,13 @@ public final class HostingWindow<Node: NucleantContainerNode>: NucleantWindow, @
 
     public func on_right_mouse_up(x: Double, y: Double) {
         MainActor.assumeIsolated {
-            guard delegateHasRightMouse else { return }
+            let point = viewPoint(x: x, y: y)
+            guard delegateHasRightMouse else {
+                host.secondaryRelease(at: point)
+                return
+            }
             delegateHasRightMouse = false
-            _ = input.delegate?.windowRightMouseUp(at: viewPoint(x: x, y: y))
+            _ = input.delegate?.windowRightMouseUp(at: point)
         }
     }
 

@@ -1340,18 +1340,44 @@ public final class ViewHost {
 
     // MARK: - Context menus
 
+    /// The `TextureView` whose source took the secondary button, until the
+    /// button goes up.
+    private var secondaryTexture: (hit: HitResult, owner: PositionHandle)?
+
     /// A right click: open the menu of the innermost `.contextMenu` under
-    /// `point`, closing any that is open.
+    /// `point`, closing any that is open. A `TextureView` a press there
+    /// would reach is asked first, and has the press if its source takes it
+    /// (`TextureSource.textureSecondaryDown`) — and the keys, as with a
+    /// press of the primary button.
     public func secondaryClick(at point: Point) {
         pointerLocation = point
         if contextMenu != nil {
             dismissContextMenu()
+        }
+        if let press = rootNode?.pressChain(at: point).press,
+           let texture = press.node.content.textureInput,
+           texture.secondaryDown(press.localPoint) {
+            InputTrace.log("right click \(point) — a texture source's")
+            secondaryTexture = (press, texture.owner)
+            updateFocus(to: press.node.content.focusTarget.flatMap { $0.isEnabled ? $0 : nil })
+            return
         }
         guard let hit = rootNode?.hitTest(point, lookingFor: .contextMenuSource, select: { $0.content.contextMenuSource }) else {
             InputTrace.log("right click \(point) — no menu")
             return
         }
         presentContextMenu(hit.value, at: point, location: hit.localPoint)
+    }
+
+    /// The secondary button went up: told to the `TextureView` whose source
+    /// took it going down, wherever the pointer is by now.
+    public func secondaryRelease(at point: Point) {
+        guard let (hit, owner) = secondaryTexture else { return }
+        secondaryTexture = nil
+        pointerLocation = point
+        // Not to a view that has left the tree since.
+        guard owner.standingRecord != nil, let target = hit.node.content.textureInput else { return }
+        target.secondaryUp(hit.localPoint(for: point) ?? hit.localPoint)
     }
 
     /// `anchor` is where the panel goes (window coordinates); `location` is

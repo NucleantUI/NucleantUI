@@ -54,11 +54,30 @@ public protocol TextureSource: AnyObject {
 
     /// Input over the view — see `TextureInputEvent`. Ignored by default.
     func textureInput(_ event: TextureInputEvent)
+
+    /// The secondary button (a right click) went down over the view, at
+    /// `point` in the view's own space (points, origin top-left). `true`
+    /// takes the press: the source has something of its own to show there —
+    /// a page's menu, an editor's — so the view gets the keys, no
+    /// `.contextMenu` around it opens, and `textureSecondaryUp` follows.
+    /// `false` leaves the press to a `.contextMenu` around the view, as if
+    /// the source were not asked. `false` by default.
+    ///
+    /// Asked only when the view is what a press there would reach: not
+    /// under another view that takes presses, or a menu's backdrop.
+    func textureSecondaryDown(at point: Point) -> Bool
+
+    /// The secondary button went up, after a press the source took
+    /// (`textureSecondaryDown`). `point` may be off the view. Ignored by
+    /// default.
+    func textureSecondaryUp(at point: Point)
 }
 
 extension TextureSource {
     public func textureDidMove(_ texture: ViewTexture<Node>) {}
     public func textureInput(_ event: TextureInputEvent) {}
+    public func textureSecondaryDown(at point: Point) -> Bool { false }
+    public func textureSecondaryUp(at point: Point) {}
 }
 
 /// Input a `TextureView` passes to its source, in the view's own space

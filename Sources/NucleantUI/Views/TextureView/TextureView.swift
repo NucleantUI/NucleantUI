@@ -22,7 +22,10 @@
 ///
 /// Pointer and key input over the view goes to the source as well
 /// (`TextureSource.textureInput`), so a source that is interactive — a web
-/// page — can be driven through it.
+/// page — can be driven through it. The secondary button is the source's
+/// when it says so (`TextureSource.textureSecondaryDown`), for a menu of
+/// its own; otherwise a `.contextMenu` around the view opens as around any
+/// view.
 ///
 /// It takes whatever space it is offered, so give it a `.frame`. `id` is the
 /// "start over" handle, as for `ThorCanvas`: a different value is a new
@@ -57,7 +60,12 @@ extension TextureView: BuiltinView where Source.Node == NucleantRenderNode {
             didChange: { source.textureDidChange($0) },
             didMove: { source.textureDidMove($0) },
             didDisappear: { source.textureDidDisappear($0) },
-            input: TextureInputTarget(owner: context.position.handle, send: send),
+            input: TextureInputTarget(
+                owner: context.position.handle,
+                send: send,
+                secondaryDown: { source.textureSecondaryDown(at: $0) },
+                secondaryUp: { source.textureSecondaryUp(at: $0) }
+            ),
             focus: FocusTarget(
                 owner: context.position.handle,
                 isEnabled: context.environment.isEnabled,
@@ -81,16 +89,28 @@ extension TextureView: BuiltinView where Source.Node == NucleantRenderNode {
 
 /// Where the hover moves a `TextureView` takes are sent — found by the same
 /// back-to-front walk as `hoverTarget`, and compared by path, since a
-/// rebuild replaces the object. (Keys come through its `FocusTarget`.)
+/// rebuild replaces the object. (Keys come through its `FocusTarget`.) And
+/// where its source is asked about the secondary button.
 @MainActor
 final class TextureInputTarget {
     /// The view it belongs to, by its position.
     let owner: PositionHandle
     let send: @MainActor (TextureInputEvent) -> Void
+    /// `TextureSource.textureSecondaryDown(at:)`.
+    let secondaryDown: @MainActor (Point) -> Bool
+    /// `TextureSource.textureSecondaryUp(at:)`.
+    let secondaryUp: @MainActor (Point) -> Void
 
-    init(owner: PositionHandle, send: @escaping @MainActor (TextureInputEvent) -> Void) {
+    init(
+        owner: PositionHandle,
+        send: @escaping @MainActor (TextureInputEvent) -> Void,
+        secondaryDown: @escaping @MainActor (Point) -> Bool,
+        secondaryUp: @escaping @MainActor (Point) -> Void
+    ) {
         self.owner = owner
         self.send = send
+        self.secondaryDown = secondaryDown
+        self.secondaryUp = secondaryUp
     }
 }
 
