@@ -268,9 +268,21 @@ fileprivate struct StackLayoutRun {
         total[axis] = sizes.reduce(0) { $0 + $1[axis] } + totalSpacing
         total[cross] = sizes.reduce(0) { max($0, $1[cross]) }
         // Never more than offered, unless every subview is fixed — then the
-        // run is as immovable as they are.
+        // run is as immovable as they are — and never less than the subviews
+        // are when offered nothing: what the run cannot give up, which the
+        // layout around it has to know to share its length.
         let isFixedRun = flexibility.allSatisfy { $0 == .fixed }
-        if let limit = proposal[axis], !isFixedRun { total[axis] = min(total[axis], max(limit, 0)) }
+        if let limit = proposal[axis], !isFixedRun, total[axis] > max(limit, 0) {
+            var least = totalSpacing
+            if let kept = stretch, kept.cross == proposal[cross], kept.ranges.count == count {
+                least += kept.ranges.reduce(0) { $0 + $1.min }
+            } else {
+                var nothing = proposal
+                nothing[axis] = 0
+                least += items.reduce(0) { $0 + $1.sizeThatFits(nothing)[axis] }
+            }
+            total[axis] = min(total[axis], max(limit, least))
+        }
         if let limit = proposal[cross] { total[cross] = min(total[cross], max(limit, 0)) }
     }
 }

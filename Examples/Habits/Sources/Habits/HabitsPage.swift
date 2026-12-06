@@ -64,16 +64,17 @@ struct HabitEditor {
                     }
                 }
                 Spacer()
-                Text("\(habit.weeklyTarget)× a week")
-                    .foregroundStyle(.secondary)
-                    .frame(width: 110, alignment: .trailing)
                 Stepper(
                     value: Binding(
                         get: { habit.weeklyTarget },
                         set: { tracker.setWeeklyTarget($0, of: id) }
                     ),
                     in: 1...7
-                )
+                ) {
+                    Text("\(habit.weeklyTarget)× a week")
+                        .foregroundStyle(.secondary)
+                        .frame(width: 110, alignment: .trailing)
+                }
             }
         }
     }
