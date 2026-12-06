@@ -12,6 +12,11 @@ struct SpirvEntryPoints: Equatable {
     var compute: String?
     var vertex: String?
     var fragment: String?
+    /// Whether the module declares a buffer at binding 3, where a shader's
+    /// input is bound: its arguments, a class it reads whole, or a list it
+    /// reads an element at a time. Such a module is given the binding even
+    /// while its input packs nothing, which is what an empty list packs.
+    var takesInput = false
 
     /// A vertex stage beside a fragment one: drawn with a graphics pipeline.
     var isGraphics: Bool { vertex != nil && fragment != nil }
@@ -34,7 +39,12 @@ struct SpirvEntryPoints: Equatable {
                 default: break
                 }
             }
-            // OpFunction: the entry points are all declared before the first.
+            // OpDecorate: target id, decoration, its literals. `Binding` 3.
+            if opcode == 71, count >= 4, words[index + 2] == 33, words[index + 3] == 3 {
+                takesInput = true
+            }
+            // OpFunction: the entry points and the decorations are all
+            // declared before the first.
             if opcode == 54 { return }
             index += count
         }

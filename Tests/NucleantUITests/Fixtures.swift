@@ -14,6 +14,9 @@ enum Fixture {
     static let compute = words("compute")
     /// `def vertex` + `def fragment`: `vertex_main` and `fragment_main`.
     static let graphics = words("graphics")
+    /// `def main` taking a `list[Bar]`: the input buffer at binding 3, read
+    /// an element at a time and counted with `len`.
+    static let list = words("list")
 
     /// Read by path: in the browser, Foundation's lookup inside a
     /// subdirectory drops the name's last character (`Fixtures/compute.sp`).
