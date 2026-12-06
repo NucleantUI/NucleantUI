@@ -276,7 +276,8 @@ why, and each shader slot built with its cost),
 ## Later / not done
 - [x] Example apps (`Examples/`) — seven packages, PROCESS.md §20–21
 - [ ] Animation + transitions
-- [ ] `List`, `TabView`
+- [ ] `List`
+- [x] `TabView` (`Views/TabView.swift`, `Views/Tab.swift`): `.tabItem` and `Tab` forms; still open: `tabViewStyle`, `badge`, `TabSection`, `ForEach` among `Tab`s
 - [ ] Text input / focus
 - [x] Post-process shaders over a view (`.shader(_:)`, the `CanvasShader`
       path) — see §19; still open: a whole-window post pass, which is the
