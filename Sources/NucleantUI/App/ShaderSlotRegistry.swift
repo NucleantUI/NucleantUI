@@ -51,6 +51,14 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
             }
         }
 
+        /// How many bytes of input binding 3 covers.
+        var argumentBytes: Int {
+            switch self {
+            case .compute(_, let pipeline): return pipeline.argumentBytes
+            case .graphics(_, let pipeline): return pipeline.argumentBytes
+            }
+        }
+
         func update(_ uniforms: ShaderUniforms) {
             switch self {
             case .compute(_, let pipeline): pipeline.update(uniforms)
@@ -369,8 +377,17 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
 
     /// Hand the slot its input's bytes if they changed, and make it draw
     /// again.
+    ///
+    /// As many bytes as before is a copy into the buffer. A different number
+    /// — a list that grew or shrank — has binding 3 written again over the
+    /// new ones, so the shader counts the elements there are now; the set may
+    /// still be bound in a command buffer in flight, so the device is drained
+    /// first, as `rebind` does.
     private func upload(_ bytes: [UInt8], to slot: Slot) {
         guard bytes != slot.packedBytes else { return }
+        if bytes.count != slot.backend.argumentBytes, slot.backend.argumentCapacity > 0 {
+            vkDeviceWaitIdle(engine.device)
+        }
         slot.backend.updateArguments(bytes: bytes)
         slot.packedBytes = bytes
         slot.container.needsRender = true
@@ -523,6 +540,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         guard let slot = makeSlot(
             request: request,
             argumentFloats: argumentFloats,
+            argumentBytes: inputBytes,
             textures: textures,
             textureInputs: textureInputs,
             width: pixelWidth,
@@ -906,7 +924,8 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
                   engine.renderDevice.readable.contains(canvasID)
             else { continue }
             texture.pendingShader = nil
-            guard let entryPoint = SpirvEntryPoints(request.words).compute else {
+            let stages = SpirvEntryPoints(request.words)
+            guard let entryPoint = stages.compute else {
                 nucleantLogError("NucleantUI: render(into:) runs a compute module; this one has no compute entry point\n")
                 continue
             }
@@ -916,7 +935,8 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
                 entryPoint: entryPoint,
                 width: image.width,
                 height: image.height,
-                argumentFloats: (request.bytes.count + 3) / 4
+                argumentBytes: request.bytes.count,
+                takesInput: stages.takesInput
             ) else { continue }
 
             shader.pipeline.update(ShaderUniforms(
@@ -951,8 +971,11 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         entryPoint: String,
         width: Int,
         height: Int,
-        argumentFloats: Int
+        argumentBytes: Int,
+        takesInput: Bool
     ) -> TextureShader? {
+        // What the input buffer has to hold, in floats.
+        let argumentFloats = (argumentBytes + 3) / 4
         let key = ObjectIdentifier(texture)
         if let existing = textureShaders[key] {
             if existing.words == words,
@@ -981,7 +1004,10 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
                     imageView: image.view,
                     spirv: words,
                     entryPoint: entryPoint,
-                    argumentCapacity: argumentFloats == 0 ? 0 : max(256, argumentFloats * 3 / 2)
+                    // As `makeSlot` sizes it: there for a module that takes
+                    // an input, even one that packs nothing yet.
+                    argumentCapacity: argumentFloats == 0 && !takesInput ? 0 : max(256, argumentFloats * 3 / 2),
+                    argumentBytes: argumentBytes
                 )
             } catch {
                 node.destroyResources(engine.renderDevice)
@@ -1078,6 +1104,7 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
     private func makeSlot(
         request: Request,
         argumentFloats: Int,
+        argumentBytes: Int,
         textures: ShaderTextures,
         textureInputs: [ShaderImageInput],
         width: Int,
@@ -1127,7 +1154,11 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
         do {
             // Room for half again as many floats as there are now, so an
             // array that grows a little does not rebuild the slot each time.
-            let capacity = argumentFloats == 0 ? 0 : max(256, argumentFloats * 3 / 2)
+            // A module that takes an input has its buffer even while the
+            // input packs nothing: an empty list is a list of no elements,
+            // not a shader with no binding 3.
+            let capacity = argumentFloats == 0 && !request.stages.takesInput
+                ? 0 : max(256, argumentFloats * 3 / 2)
             // What the slot runs: a compute entry point, or a vertex +
             // fragment pair — read before any GPU object is made, so a module
             // that has neither leaves nothing to clean up.
@@ -1160,7 +1191,8 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
                     inputs: inputs,
                     spirv: words,
                     entryPoint: entryPoint,
-                    argumentCapacity: capacity
+                    argumentCapacity: capacity,
+                    argumentBytes: argumentBytes
                 )
                 node.computePipeline = pipeline.pipeline
                 node.computeLayout = pipeline.pipelineLayout
@@ -1191,7 +1223,8 @@ final class ShaderSlotRegistry<N: NucleantContainerNode> {
                         spirv: words,
                         vertexEntryPoint: vertex,
                         fragmentEntryPoint: fragment,
-                        argumentCapacity: capacity
+                        argumentCapacity: capacity,
+                        argumentBytes: argumentBytes
                     )
                 } catch {
                     node.destroyResources(engine.renderDevice)

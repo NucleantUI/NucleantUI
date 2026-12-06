@@ -37,6 +37,32 @@ struct ShaderProtocolModules {
         #expect(stages.compute == nil)
     }
 
+    /// A module that reads an input declares its buffer, at binding 3; one
+    /// that reads none declares nothing there. The slot goes by that, not by
+    /// whether the input packs anything now: an empty list packs nothing.
+    @Test
+    func aModuleSaysWhetherItTakesAnInput() {
+        #expect(SpirvEntryPoints(Fixture.list).takesInput)
+        #expect(SpirvEntryPoints(Fixture.list).compute == "main")
+        #expect(!SpirvEntryPoints(Fixture.compute).takesInput)
+        #expect(!SpirvEntryPoints(Fixture.graphics).takesInput)
+        #expect(!SpirvEntryPoints([]).takesInput)
+    }
+
+    /// Binding 3 covers the bytes the input packs, so `len(list)` in the
+    /// shader is the elements packed and never the room the buffer has past
+    /// them. No bytes is still a range, of less than any element.
+    @Test
+    func theInputIsBoundOverTheBytesItPacks() {
+        // 25 elements at a stride of 32, in a buffer with room for 37.
+        #expect(ShaderPipeline.argumentRange(of: 25 * 32) == 800)
+        #expect(ShaderPipeline.argumentRange(of: 4 * 32) / 32 == 4)
+        #expect(ShaderPipeline.argumentRange(of: 4) == 4)
+        // An empty list: one byte, which no stride divides into an element.
+        #expect(ShaderPipeline.argumentRange(of: 0) == 1)
+        #expect(ShaderPipeline.argumentRange(of: 0) / 4 == 0)
+    }
+
     @Test
     func wordsThatAreNotAModuleHaveNoStage() {
         #expect(SpirvEntryPoints([]) == SpirvEntryPoints([1, 2, 3, 4, 5, 6]))

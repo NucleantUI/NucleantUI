@@ -35,10 +35,14 @@ final class VertexShaderPipeline {
     private var setLayout: VkDescriptorSetLayout?
     private var descriptorPool: VkDescriptorPool?
     private var uniforms: BufferAndMemory
-    /// The input's storage buffer, when it packs anything.
+    /// The input's storage buffer, when the shader takes one.
     private var arguments: BufferAndMemory?
     /// Floats the argument buffer can hold; 0 when there is none.
     let argumentCapacity: Int
+    /// How many of the buffer's bytes binding 3 covers: what the input last
+    /// packed, which is what `len(list)` counts — see
+    /// `ShaderPipeline.argumentBytes`.
+    private(set) var argumentBytes: Int
     /// How both stages sample the inputs — one sampler for all of them.
     private var sampler: VkSampler?
     /// The sampled images, at the bindings the shader was compiled against —
@@ -48,6 +52,10 @@ final class VertexShaderPipeline {
     /// `inputs` are the images the shader samples: the canvas a `.shader(_:)`
     /// effect drew its view into at binding 2, and a named texture at each
     /// binding from 4 up. Empty for a generative `Shader`.
+    ///
+    /// `argumentCapacity` is how many floats of input to make room for, and
+    /// `argumentBytes` how many bytes the input packs now, which is what
+    /// binding 3 is written over.
     init<N: RenderContainerNode>(
         engine: VulkanRenderEngine<N>,
         renderPass: VkRenderPass,
@@ -55,10 +63,12 @@ final class VertexShaderPipeline {
         spirv words: [UInt32],
         vertexEntryPoint: String,
         fragmentEntryPoint: String,
-        argumentCapacity: Int = 0
+        argumentCapacity: Int = 0,
+        argumentBytes: Int = 0
     ) throws {
         self.device = engine.device
         self.argumentCapacity = argumentCapacity
+        self.argumentBytes = min(argumentBytes, argumentCapacity * MemoryLayout<Float>.stride)
         self.inputs = inputs
         self.uniforms = engine.createBuffer(
             size: MemoryLayout<ShaderUniforms>.stride,
@@ -101,14 +111,24 @@ final class VertexShaderPipeline {
         uniforms.update(device: device, data: &copy, bytes: MemoryLayout<ShaderUniforms>.stride)
     }
 
-    /// The input's packed bytes, whole. Bytes past the capacity are a
-    /// caller error — the registry rebuilds the slot before it gets here.
+    /// The input's packed bytes, whole, with binding 3 over exactly those
+    /// bytes. Bytes past the capacity are a caller error — the registry
+    /// rebuilds the slot before it gets here.
+    ///
+    /// A different number of them than before — a list that grew or shrank —
+    /// writes binding 3 again, which is a descriptor write like
+    /// `rebindDescriptors`: the caller drains the device first.
     func updateArguments(bytes: [UInt8]) {
-        guard let arguments, !bytes.isEmpty else { return }
+        guard let arguments else { return }
         let count = min(bytes.count, argumentCapacity * MemoryLayout<Float>.stride)
-        bytes.withUnsafeBytes { buffer in
-            arguments.update(device: device, data: buffer.baseAddress!, bytes: count)
+        if count > 0 {
+            bytes.withUnsafeBytes { buffer in
+                arguments.update(device: device, data: buffer.baseAddress!, bytes: count)
+            }
         }
+        guard count != argumentBytes else { return }
+        argumentBytes = count
+        writeArguments()
     }
 
     /// Point the sampled-image descriptors at new handles — see
@@ -253,36 +273,38 @@ final class VertexShaderPipeline {
         bufferInfo.offset = 0
         bufferInfo.range = VkDeviceSize(MemoryLayout<ShaderUniforms>.stride)
 
-        var argumentInfo = VkDescriptorBufferInfo()
-        argumentInfo.buffer = arguments?.buffer
-        argumentInfo.offset = 0
-        argumentInfo.range = VkDeviceSize(VK_WHOLE_SIZE)
-
         withUnsafePointer(to: &bufferInfo) { bufferPtr in
-            withUnsafePointer(to: &argumentInfo) { argumentPtr in
-                var writeUniform = VkWriteDescriptorSet()
-                writeUniform.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
-                writeUniform.dstSet = descriptorSet
-                writeUniform.dstBinding = 1
-                writeUniform.descriptorCount = 1
-                writeUniform.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
-                writeUniform.pBufferInfo = bufferPtr
-
-                var writes = [writeUniform]
-                if arguments != nil {
-                    var writeArguments = VkWriteDescriptorSet()
-                    writeArguments.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
-                    writeArguments.dstSet = descriptorSet
-                    writeArguments.dstBinding = 3
-                    writeArguments.descriptorCount = 1
-                    writeArguments.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
-                    writeArguments.pBufferInfo = argumentPtr
-                    writes.append(writeArguments)
-                }
-                vkUpdateDescriptorSets(device, UInt32(writes.count), &writes, 0, nil)
-            }
+            var writeUniform = VkWriteDescriptorSet()
+            writeUniform.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+            writeUniform.dstSet = descriptorSet
+            writeUniform.dstBinding = 1
+            writeUniform.descriptorCount = 1
+            writeUniform.descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER
+            writeUniform.pBufferInfo = bufferPtr
+            vkUpdateDescriptorSets(device, 1, &writeUniform, 0, nil)
         }
+        writeArguments()
         writeInputs(inputs)
+    }
+
+    /// Write binding 3 over the bytes the input packs now — the graphics
+    /// twin of `ShaderPipeline.writeArguments`.
+    private func writeArguments() {
+        guard let arguments, let descriptorSet else { return }
+        var argumentInfo = VkDescriptorBufferInfo()
+        argumentInfo.buffer = arguments.buffer
+        argumentInfo.offset = 0
+        argumentInfo.range = ShaderPipeline.argumentRange(of: argumentBytes)
+        withUnsafePointer(to: &argumentInfo) { argumentPtr in
+            var write = VkWriteDescriptorSet()
+            write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
+            write.dstSet = descriptorSet
+            write.dstBinding = 3
+            write.descriptorCount = 1
+            write.descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER
+            write.pBufferInfo = argumentPtr
+            vkUpdateDescriptorSets(device, 1, &write, 0, nil)
+        }
     }
 
     /// Write every sampled-image descriptor with `inputs`' current handles —
