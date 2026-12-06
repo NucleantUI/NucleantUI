@@ -72,6 +72,14 @@ public struct TabView<SelectionValue: Hashable, Content: View> {
         self._viewID = _viewID
     }
 
+    /// A tab view over content already made — the tabs a `TabContentBuilder`
+    /// block gave.
+    init(tabs content: Content, selection: Binding<SelectionValue>?, _viewID: ViewID) {
+        self.selection = selection
+        self.content = content
+        self._viewID = _viewID
+    }
+
     public var body: some View {
         let tabs = tabViewEntries(of: content, as: SelectionValue.self)
         let chosen = _TabPlaceChoice<SelectionValue>.chosen(

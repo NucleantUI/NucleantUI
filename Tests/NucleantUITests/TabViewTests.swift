@@ -134,6 +134,99 @@ struct TabViewTabs {
     }
 }
 
+// MARK: - Tabs written as `Tab`s
+
+/// Tab content of its own: two tabs in its `body`.
+private struct LibraryTabs: TabContent {
+    var body: some TabContent<Int> {
+        Tab(value: 10) { Text("albums") } label: { Text("Albums") }
+        Tab(value: 20) { Text("artists") } label: { Text("Artists") }
+    }
+}
+
+@MainActor
+@Suite
+struct TabViewTabContent {
+
+    /// The tabs of a tab view, as "key label?" strings.
+    private func tabs<SelectionValue: Hashable, Content: View>(
+        of view: TabView<SelectionValue, Content>
+    ) -> [String] {
+        tabViewEntries(of: view.content, as: SelectionValue.self).map { tab in
+            let key = switch tab.key {
+            case .tag(let tag): "tag \(tag)"
+            case .place(let place): "place \(place)"
+            }
+            return tab.label == nil ? key : key + " labelled"
+        }
+    }
+
+    @Test
+    func eachTabIsKnownByItsValue() {
+        let view = TabView(selection: .constant(1)) {
+            Tab(value: 1) { Text("one") } label: { Text("One") }
+            Tab(value: 2) { Text("two") } label: { Text("Two") }
+        }
+        #expect(tabs(of: view) == ["tag 1 labelled", "tag 2 labelled"])
+    }
+
+    /// A tab made without a label has none in the bar.
+    @Test
+    func aTabWithoutALabelHasNone() {
+        let view = TabView(selection: .constant(1)) {
+            Tab(value: 1) { Text("one") }
+        }
+        #expect(tabs(of: view) == ["tag 1"])
+    }
+
+    @Test
+    func anOptionalSelectionTakesPlainValues() {
+        let selection: Binding<Int?> = .constant(nil)
+        let view = TabView(selection: selection) {
+            Tab(value: 1) { Text("one") } label: { Text("One") }
+            Tab(value: 2) { Text("two") }
+        }
+        #expect(tabs(of: view) == ["tag Optional(1) labelled", "tag Optional(2)"])
+    }
+
+    /// With no selection the tabs have no values, and are known by place.
+    @Test
+    func tabsWithNoSelectionAreKnownByTheirPlace() {
+        let view = TabView {
+            Tab { Text("one") } label: { Text("One") }
+            Tab { Text("two") }
+        }
+        #expect(tabs(of: view) == ["place 0 labelled", "place 1"])
+    }
+
+    @Test
+    func conditionsAmongTheTabsAreLookedInto() {
+        let showsSecond = false, showsThird = true
+        let view = TabView(selection: .constant(1)) {
+            Tab(value: 1) { Text("one") } label: { Text("One") }
+            if showsSecond {
+                Tab(value: 2) { Text("two") } label: { Text("Two") }
+            }
+            if showsThird {
+                Tab(value: 3) { Text("three") } label: { Text("Three") }
+            } else {
+                Tab(value: 4) { Text("four") } label: { Text("Four") }
+            }
+        }
+        #expect(tabs(of: view) == ["tag 1 labelled", "tag 3 labelled"])
+    }
+
+    /// A `TabContent` of one's own gives the tabs in its `body`.
+    @Test
+    func tabContentOfOnesOwnGivesItsBodysTabs() {
+        let view = TabView(selection: .constant(1)) {
+            Tab(value: 1) { Text("one") } label: { Text("One") }
+            LibraryTabs()
+        }
+        #expect(tabs(of: view) == ["tag 1 labelled", "tag 10 labelled", "tag 20 labelled"])
+    }
+}
+
 // MARK: - Which tab shows
 
 @MainActor
@@ -250,6 +343,29 @@ struct TabProbe {
     }
 }
 
+/// Two `Tab`s over a selection.
+@View
+struct TabProbeOfTabs {
+    let log: Log
+    let frames: TabFrames
+    @Bindable var selection: TabSelection
+
+    var body: some View {
+        TabView(selection: $selection.page) {
+            Tab(value: 1) {
+                TabProbePage(name: "one", log: log, frames: frames)
+            } label: {
+                TabProbeLabel(title: "One", frames: frames)
+            }
+            Tab(value: 2) {
+                TabProbePage(name: "two", log: log, frames: frames)
+            } label: {
+                TabProbeLabel(title: "Two", frames: frames)
+            }
+        }
+    }
+}
+
 /// Two tabs with no selection and no tags.
 @View
 struct TabProbeWithoutSelection {
@@ -362,6 +478,18 @@ extension HostedViews {
             _ = log.take()
             await harness.tap(page)
             #expect(log.take() == ["one 1"])
+        }
+
+        @Test func aPressOnATabOfTabsSetsTheSelectionToItsValue() async throws {
+            let log = Log(), frames = TabFrames(), selection = TabSelection()
+            let harness = Harness(TabProbeOfTabs(log: log, frames: frames, selection: selection), size: Self.window)
+            #expect(log.take() == ["build one"])
+
+            await harness.tap(middle(try #require(frames.labels["Two"])))
+            #expect(selection.page == 2)
+            _ = log.take()
+            await harness.tap(middle(try #require(frames.pages["two"])))
+            #expect(log.take() == ["two 1"])
         }
 
         /// The bar is across the top, the tabs in its middle, and the page
