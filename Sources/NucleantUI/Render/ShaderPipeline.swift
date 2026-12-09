@@ -314,6 +314,8 @@ final class ShaderPipeline {
     /// input from it — `len(list)` is this many bytes over an element's
     /// stride — so the headroom past them is never bound.
     private(set) var argumentBytes: Int
+    /// What binding 3's range is rounded up to — see `argumentRange`.
+    private let argumentAlignment: Int
     /// The compute entry point's name in the module.
     private let entryPoint: String
 
@@ -341,6 +343,7 @@ final class ShaderPipeline {
         self.inputs = inputs
         self.argumentCapacity = argumentCapacity
         self.argumentBytes = min(argumentBytes, argumentCapacity * MemoryLayout<Float>.stride)
+        self.argumentAlignment = SpirvEntryPoints(spirv).inputAlignment
         self.uniforms = engine.createBuffer(
             size: MemoryLayout<ShaderUniforms>.stride,
             usage: VkBufferUsageFlags(VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT.rawValue)
@@ -402,8 +405,18 @@ final class ShaderPipeline {
     /// room past them. Vulkan takes no range of 0, so an input that packs
     /// nothing is bound one byte — less than any element, and the list is
     /// empty to the shader.
-    nonisolated static func argumentRange(of bytes: Int) -> VkDeviceSize {
-        VkDeviceSize(max(1, bytes))
+    ///
+    /// Rounded up to the input's `alignment` (`SpirvEntryPoints.inputAlignment`),
+    /// within the buffer's `capacity` bytes: WGSL pads a struct at its end to
+    /// its widest member, and WebGPU binds it no shorter than that, so a
+    /// browser rejects a struct of two `float2` and five floats bound over
+    /// the 36 bytes it packs instead of the 40 WGSL makes it. A list packs
+    /// whole elements, each already a multiple of the alignment, so its
+    /// count stays the elements packed.
+    nonisolated static func argumentRange(of bytes: Int, alignment: Int, capacity: Int) -> VkDeviceSize {
+        let step = max(1, alignment)
+        let padded = (bytes + step - 1) / step * step
+        return VkDeviceSize(max(1, min(padded, capacity)))
     }
 
     /// Point the sampled-image descriptors at new handles, for inputs whose
@@ -612,13 +625,17 @@ final class ShaderPipeline {
     }
 
     /// Write binding 3 over the bytes the input packs now — see
-    /// `argumentRange(of:)`.
+    /// `argumentRange`.
     private func writeArguments() {
         guard let arguments, let descriptorSet else { return }
         var argumentInfo = VkDescriptorBufferInfo()
         argumentInfo.buffer = arguments.buffer
         argumentInfo.offset = 0
-        argumentInfo.range = Self.argumentRange(of: argumentBytes)
+        argumentInfo.range = Self.argumentRange(
+            of: argumentBytes,
+            alignment: argumentAlignment,
+            capacity: argumentCapacity * MemoryLayout<Float>.stride
+        )
         withUnsafePointer(to: &argumentInfo) { argumentPtr in
             var write = VkWriteDescriptorSet()
             write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
