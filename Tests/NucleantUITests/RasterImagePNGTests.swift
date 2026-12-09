@@ -64,6 +64,19 @@ struct RasterImagePNG {
         }
     }
 
+    /// A file that is already there, longer than the PNG, is replaced
+    /// whole: what is left is the PNG's bytes and nothing after them.
+    @Test
+    func aWrittenFileReplacesWhatWasThere() throws {
+        let url = temporaryFile()
+        defer { try? FileManager.default.removeItem(at: url) }
+        let png = try #require(swatches().pngData())
+        try Data(repeating: 0xAB, count: png.count * 4).write(to: url)
+
+        #expect(swatches().writePNG(to: url))
+        #expect(try Data(contentsOf: url) == png)
+    }
+
     /// A rendered image goes out the same way: `renderImage`, then a file.
     @MainActor
     @Test
