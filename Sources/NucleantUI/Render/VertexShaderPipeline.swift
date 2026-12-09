@@ -43,6 +43,9 @@ final class VertexShaderPipeline {
     /// packed, which is what `len(list)` counts — see
     /// `ShaderPipeline.argumentBytes`.
     private(set) var argumentBytes: Int
+    /// What binding 3's range is rounded up to — see
+    /// `ShaderPipeline.argumentRange`.
+    private let argumentAlignment: Int
     /// How both stages sample the inputs — one sampler for all of them.
     private var sampler: VkSampler?
     /// The sampled images, at the bindings the shader was compiled against —
@@ -69,6 +72,7 @@ final class VertexShaderPipeline {
         self.device = engine.device
         self.argumentCapacity = argumentCapacity
         self.argumentBytes = min(argumentBytes, argumentCapacity * MemoryLayout<Float>.stride)
+        self.argumentAlignment = SpirvEntryPoints(words).inputAlignment
         self.inputs = inputs
         self.uniforms = engine.createBuffer(
             size: MemoryLayout<ShaderUniforms>.stride,
@@ -294,7 +298,11 @@ final class VertexShaderPipeline {
         var argumentInfo = VkDescriptorBufferInfo()
         argumentInfo.buffer = arguments.buffer
         argumentInfo.offset = 0
-        argumentInfo.range = ShaderPipeline.argumentRange(of: argumentBytes)
+        argumentInfo.range = ShaderPipeline.argumentRange(
+            of: argumentBytes,
+            alignment: argumentAlignment,
+            capacity: argumentCapacity * MemoryLayout<Float>.stride
+        )
         withUnsafePointer(to: &argumentInfo) { argumentPtr in
             var write = VkWriteDescriptorSet()
             write.sType = VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET
