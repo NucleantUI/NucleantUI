@@ -47,7 +47,7 @@ extension RasterImage {
     public func writePNG(to url: URL) -> Bool {
         guard let data = pngData() else { return false }
         do {
-            try data.write(to: url, options: .atomic)
+            try data.write(to: url)
             return true
         } catch {
             return false
