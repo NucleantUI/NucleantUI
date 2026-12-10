@@ -11,7 +11,9 @@
 //    indicator, so a press outside it, Escape or dragging it down no
 //    longer puts it away, and Cancel asks first — in a small sheet of its
 //    own, presented over the form, one `.height` detent tall along the
-//    bottom of a narrow window.
+//    bottom of a narrow window, on the window's background with rounder
+//    corners: `.presentationBackground(.background)` and
+//    `.presentationCornerRadius(24)`.
 //    The sheet's `onDismiss` throws away whatever draft is left.
 //  * Pressing an entry presents it with `.sheet(item:)`: the item is the
 //    entry, and setting it to another entry would present that one's sheet
@@ -22,7 +24,9 @@
 //    sheet grows: `.presentationContentInteraction(.scrolls)`.
 //  * "Read" on a row presents the reader with `.fullScreenCover(item:)`,
 //    over the whole window. Only its own Close button puts it away. The
-//    cover's `onDismiss` is where the list learns the reader is gone.
+//    cover's `onDismiss` is where the list learns the reader is gone. Its
+//    page is a view, `.presentationBackground(alignment:content:)`: the
+//    entry's mood glowing down from the top.
 //  * The entry's sheet has "Read Full Screen" as well: a
 //    `.fullScreenCover(isPresented:)` presented from inside a sheet, which
 //    comes up over it and leaves it standing underneath.

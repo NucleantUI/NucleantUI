@@ -104,5 +104,9 @@ struct DiscardSheet {
         .frame(width: 300)
         // Along the bottom of a narrow window, no taller than it needs.
         .presentationDetents([.height(170)])
+        // A question, not a page: on the window's own background rather
+        // than a sheet's, with rounder corners.
+        .presentationBackground(.background)
+        .presentationCornerRadius(24)
     }
 }

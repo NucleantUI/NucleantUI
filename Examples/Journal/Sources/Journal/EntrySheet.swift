@@ -83,7 +83,8 @@ struct EntrySheet {
 /// The reader: one entry at a time, large, over the whole window, with
 /// Previous and Next through the journal. Only Close puts it away — a
 /// full-screen cover has no press outside it, and Escape does not close
-/// it.
+/// it. Its page is the entry's: `.presentationBackground` with a glow of
+/// the entry's mood along the top, under the bars' safe area too.
 @View
 struct Reader {
     let journal: Journal
@@ -137,10 +138,35 @@ struct Reader {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .presentationBackground(alignment: .top) {
+                MoodGlow(color: entry.mood.color)
+            }
             // Shown in the reader is read: the list's dot empties.
             .onChange(of: id, initial: true) { _, shown in
                 journal.markRead(shown)
             }
+        }
+    }
+}
+
+/// The reader's page: the window's background, with the mood's color
+/// fading down from the top. Opaque — a view as a presentation's
+/// background replaces the page, and whatever it leaves clear shows the
+/// list under the cover.
+@View
+struct MoodGlow {
+    let color: Color
+
+    var body: some View {
+        ZStack(alignment: .top) {
+            Rectangle().fill(.background)
+            Rectangle()
+                .fill(LinearGradient(
+                    colors: [color.opacity(0.35), color.opacity(0)],
+                    startPoint: .top,
+                    endPoint: .bottom
+                ))
+                .frame(height: 320)
         }
     }
 }
