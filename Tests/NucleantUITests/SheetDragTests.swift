@@ -8,7 +8,10 @@
 //  flick, `.interactiveDismissDisabled()`, a press that starts on a button
 //  or on something that takes drags itself, a sheet in the middle of a
 //  wide window, and a scroll view inside on a touch host, which keeps the
-//  drags it can still scroll by.
+//  drags it can still scroll by. `.presentationDragIndicator`: when the
+//  card has its indicator; `.presentationContentInteraction`: which goes
+//  first pushing up on a scroll view, and the indicator dragging the sheet
+//  whatever is under it.
 //
 
 import Observation
@@ -28,13 +31,24 @@ final class DetentModel {
     /// The content is a scroll view of rows, rather than a button over a
     /// filler.
     var scrolls = false
+    /// How many 30-point rows the scroll view has.
+    var rows = 40
+    var dragIndicator = Visibility.automatic
+    var contentInteraction = PresentationContentInteraction.automatic
 }
 
-/// The top of a detent sheet's content, and its first row when it scrolls.
+/// The top of a detent sheet's content, its first row when it scrolls, and
+/// the sheet's `dismiss`, which leads to the sheet.
 @MainActor
 final class DetentProbe {
     var frame = Rect.zero
     var firstRow = Rect.zero
+    var dismiss: DismissAction?
+
+    /// Whether the sheet's card has its drag indicator.
+    var showsIndicator: Bool? {
+        dismiss?.source?.interaction?.showsDragIndicator
+    }
 }
 
 /// A custom detent: a tenth of the height there is.
@@ -81,11 +95,15 @@ struct DetentContent {
     @Bindable var model: DetentModel
     let log: Log
     let probe: DetentProbe
+    @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         let content = DetentFiller(model: model, log: log, probe: probe)
             .onGeometryChange(for: Rect.self) { $0.frame(in: .global) } action: { probe.frame = $0 }
+            .onAppear { probe.dismiss = dismiss }
             .interactiveDismissDisabled(model.isDismissDisabled)
+            .presentationDragIndicator(model.dragIndicator)
+            .presentationContentInteraction(model.contentInteraction)
         if model.usesSelection {
             content.presentationDetents(model.detents, selection: $model.detent)
         } else {
@@ -104,7 +122,7 @@ struct DetentFiller {
         if model.scrolls {
             ScrollView {
                 VStack(spacing: 0) {
-                    ForEach(0..<40, id: \.self) { row in
+                    ForEach(0..<model.rows, id: \.self) { row in
                         Text("Row \(row)")
                             .frame(maxWidth: .infinity, minHeight: 30)
                             .onGeometryChange(for: Rect.self) { $0.frame(in: .global) } action: { frame in
@@ -461,6 +479,107 @@ extension HostedViews {
 
             await harness.slowDrag(from: Point(x: 200, y: 400), to: Point(x: 200, y: 600))
             #expect(model.isShown == false)
+        }
+
+        // MARK: The drag indicator
+
+        /// Where the card at the medium detent has its top.
+        static let mediumTop = 600 - full / 2
+
+        @Test func automaticallyTheIndicatorShowsWithMoreThanOneDetent() async {
+            let twoDetents = DetentProbe()
+            let first = await presented(DetentModel(), probe: twoDetents)
+            withExtendedLifetime(first) {
+                #expect(twoDetents.showsIndicator == true)
+            }
+
+            let model = DetentModel()
+            model.usesSelection = false
+            model.detents = [.medium]
+            let oneDetent = DetentProbe()
+            let second = await presented(model, probe: oneDetent)
+            withExtendedLifetime(second) {
+                #expect(oneDetent.showsIndicator == false)
+            }
+        }
+
+        @Test func hiddenAndVisibleOverrideIt() async {
+            let model = DetentModel()
+            model.dragIndicator = .hidden
+            let probe = DetentProbe()
+            let harness = await presented(model, probe: probe)
+            #expect(probe.showsIndicator == false, "two detents, hidden")
+
+            model.detents = [.medium]
+            model.dragIndicator = .visible
+            await harness.settlePresentation()
+            #expect(probe.showsIndicator == true, "one detent, visible")
+        }
+
+        @Test func aSheetInTheMiddleHasItOnlyWhenVisible() async {
+            let model = DetentModel()
+            let probe = DetentProbe()
+            let harness = Harness(DetentScreen(model: model, log: Log(), probe: probe), size: Self.wide)
+            await harness.settlePresentation()
+            #expect(probe.showsIndicator == false)
+
+            model.dragIndicator = .visible
+            await harness.settlePresentation()
+            #expect(probe.showsIndicator == true)
+        }
+
+        // MARK: Content interaction
+
+        @Test func withScrollsTheContentScrollsToItsEndBeforeTheSheetGrows() async {
+            let model = DetentModel()
+            model.contentInteraction = .scrolls
+            model.rows = 12
+            let probe = DetentProbe()
+            let harness = await scrolling(model, probe: probe)
+            #expect(close(probe.firstRow.minY, Self.mediumTop))
+
+            await harness.slowDrag(from: Point(x: 200, y: 560), to: Point(x: 200, y: 360))
+            #expect(model.detent == .medium, "the sheet did not grow")
+            #expect(probe.firstRow.minY < Self.mediumTop - 50, "the rows scrolled to their end")
+
+            await harness.slowDrag(from: Point(x: 200, y: 560), to: Point(x: 200, y: 300))
+            #expect(model.detent == .large, "at their end, the sheet grows")
+        }
+
+        @Test func resizesGrowsTheSheetFirst() async {
+            let model = DetentModel()
+            model.contentInteraction = .resizes
+            let probe = DetentProbe()
+            let harness = await scrolling(model, probe: probe)
+
+            await harness.slowDrag(from: Point(x: 200, y: 450), to: Point(x: 200, y: 200))
+            #expect(model.detent == .large)
+            #expect(close(probe.firstRow.minY, SheetPlacementContent.topGap), "the rows did not scroll")
+        }
+
+        @Test func theIndicatorAlwaysDragsTheSheet() async {
+            let model = DetentModel()
+            model.contentInteraction = .scrolls
+            let probe = DetentProbe()
+            let harness = await scrolling(model, probe: probe)
+            let indicator = Point(x: 200, y: Self.mediumTop + 8)
+
+            await harness.slowDrag(from: indicator, to: Point(x: 200, y: indicator.y - 250))
+            #expect(model.detent == .large)
+            #expect(close(probe.firstRow.minY, SheetPlacementContent.topGap), "the rows did not scroll")
+        }
+
+        @Test func withNoIndicatorItsPlaceIsTheContents() async {
+            let model = DetentModel()
+            model.contentInteraction = .scrolls
+            model.dragIndicator = .hidden
+            let probe = DetentProbe()
+            let harness = await scrolling(model, probe: probe)
+            let top = Point(x: 200, y: Self.mediumTop + 8)
+
+            await harness.slowDrag(from: top, to: Point(x: 200, y: top.y - 250))
+            #expect(model.detent == .medium)
+            #expect(probe.firstRow.minY < Self.mediumTop - 50, "the rows scrolled")
         }
     }
 }

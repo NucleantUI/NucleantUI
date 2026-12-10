@@ -940,7 +940,7 @@ public final class ViewHost {
                 if (dx * dx + dy * dy).squareRoot() >= Self.scrollSlop {
                     sheetDragCandidate = nil
                     let scroller = scrollChain.first { $0.scroller?.moves(along: .vertical) == true }?.scroller
-                    if abs(dy) > abs(dx), candidate.takesDrag(dy: dy, over: scroller) {
+                    if abs(dy) > abs(dx), candidate.takesDrag(dy: dy, startingAt: touchStart, over: scroller) {
                         beginSheetDrag(candidate, at: point)
                         return
                     }

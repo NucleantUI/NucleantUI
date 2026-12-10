@@ -6,8 +6,10 @@
 //  the sheet's, unless something under it takes drags itself — a slider, a
 //  text editor, a drag gesture — or, on a touch host, a scroll view under it
 //  can still scroll that way: pulled down it scrolls until it is at its
-//  top, pushed up it scrolls once the sheet is at its largest detent. The
-//  host decides, as it decides between a tap and a scroll (`ViewHost`), and
+//  top; pushed up it scrolls once the sheet is at its largest detent, or —
+//  with `.presentationContentInteraction(.scrolls)` — until it is at its
+//  end. A press on the drag indicator is always the sheet's. The host
+//  decides, as it decides between a tap and a scroll (`ViewHost`), and
 //  reports the drag here.
 //
 //  The card follows the drag: between the sheet's detents it grows and
@@ -46,8 +48,12 @@ final class SheetInteraction {
     /// `SheetCardContent`.
     @ObservationIgnored var overhang = 0.0
 
-    /// Whether the card shows that it can be dragged between detents.
+    /// Whether the card has its drag indicator along its top.
     @ObservationIgnored var showsDragIndicator = false
+
+    /// Which goes first when a press pushes up on a scroll view in the
+    /// sheet: the sheet growing, or the content scrolling.
+    @ObservationIgnored var contentInteraction = PresentationContentInteraction.automatic
 
     /// Whether the card runs along the window's bottom and rests at
     /// detents, rather than floating in the middle.
@@ -98,17 +104,33 @@ final class SheetInteraction {
 
     // MARK: The drag
 
-    /// Whether a press on the card that has moved `dy` points, mostly up or
-    /// down, is the sheet's — with `scroller` the scroll view under the
-    /// press that scrolls up and down, if any.
-    func takesDrag(dy: Double, over scroller: Scroller?) -> Bool {
+    /// Around the drag indicator, along the card's top: a press here drags
+    /// the sheet whatever is under it.
+    var indicatorArea: Rect {
+        let size = SheetCardContent.indicatorReach
+        return Rect(x: cardFrame.midX - size.width / 2, y: cardFrame.minY, width: size.width, height: size.height)
+    }
+
+    /// Whether a press on the card that went down at `start` and has moved
+    /// `dy` points, mostly up or down, is the sheet's — with `scroller` the
+    /// scroll view under the press that scrolls up and down, if any.
+    func takesDrag(dy: Double, startingAt start: Point, over scroller: Scroller?) -> Bool {
+        if showsDragIndicator, indicatorArea.contains(start) {
+            return true
+        }
         guard let scroller else { return true }
         if dy > 0 {
             // Pulled down: once the content is at its top.
             return scroller.offset.y <= scroller.verticalBounds.lowerBound + 0.5
         }
-        // Pushed up: the sheet grows first.
-        return canGrow
+        switch contentInteraction.behavior {
+        case .scrolls:
+            // Pushed up: the content scrolls to its end first.
+            return canGrow && scroller.offset.y >= scroller.verticalBounds.upperBound - 0.5
+        case .automatic, .resizes:
+            // Pushed up: the sheet grows first.
+            return canGrow
+        }
     }
 
     /// The press has moved `offset` points down since it went down.
@@ -202,12 +224,16 @@ final class SheetInteraction {
     // MARK: Placing the card
 
     /// The card in `area` — its frame, the drag applied — and what the
-    /// drag will need, worked out along the bottom from `detents`.
+    /// drag will need, worked out along the bottom from `detents` and the
+    /// content's `.presentationDragIndicator` and
+    /// `.presentationContentInteraction`.
     func placeAlongBottom(
         in rect: Rect,
         top: Double,
         bottomInset: Double,
         detents: SheetDetents?,
+        dragIndicator: Visibility,
+        contentInteraction: PresentationContentInteraction,
         dragOffset: Double,
         ownSelection: PresentationDetent?
     ) -> Rect {
@@ -230,7 +256,12 @@ final class SheetInteraction {
         stops = resolved
         selected = resting.detent
         restingHeight = resting.height
-        showsDragIndicator = resolved.count > 1
+        switch dragIndicator {
+        case .automatic: showsDragIndicator = resolved.count > 1
+        case .visible: showsDragIndicator = true
+        case .hidden: showsDragIndicator = false
+        }
+        self.contentInteraction = contentInteraction
         if let write = detents?.select {
             select = write
         } else {
@@ -253,13 +284,15 @@ final class SheetInteraction {
     }
 
     /// The card at `frame`, in the middle of a wide window, with the drag
-    /// applied.
-    func placeFloating(_ frame: Rect, dragOffset: Double) -> Rect {
+    /// applied: it has the drag indicator only when the content asks for
+    /// it with `.visible`.
+    func placeFloating(_ frame: Rect, dragIndicator: Visibility, dragOffset: Double) -> Rect {
         isAlongBottom = false
         stops = [(nil, frame.height)]
         selected = nil
         restingHeight = frame.height
-        showsDragIndicator = false
+        showsDragIndicator = dragIndicator == .visible
+        contentInteraction = .automatic
         select = nil
 
         let shift: Double

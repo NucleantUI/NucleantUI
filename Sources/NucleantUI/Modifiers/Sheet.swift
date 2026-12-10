@@ -295,6 +295,8 @@ struct SheetPlacementContent: NodeContent {
                 top: min(rect.minY + insets.top + Self.topGap, rect.maxY),
                 bottomInset: insets.bottom,
                 detents: card.preference(PresentationDetentsKey.self) ?? nil,
+                dragIndicator: card.preference(PresentationDragIndicatorKey.self) ?? .automatic,
+                contentInteraction: card.preference(PresentationContentInteractionKey.self) ?? .automatic,
                 dragOffset: dragOffset,
                 ownSelection: ownSelection
             )
@@ -324,7 +326,11 @@ struct SheetPlacementContent: NodeContent {
                 width: size.width,
                 height: size.height
             )
-            frame = interaction.placeFloating(resting, dragOffset: dragOffset)
+            frame = interaction.placeFloating(
+                resting,
+                dragIndicator: card.preference(PresentationDragIndicatorKey.self) ?? .automatic,
+                dragOffset: dragOffset
+            )
             // Inside the safe area on every side: none of it is the card's.
             inside.safeArea = .none
             interaction.overhang = 0
@@ -353,8 +359,8 @@ struct SheetCardModifier: PrimitiveModifier {
 
 /// A sheet's card: a rounded panel the size it is placed at, with the
 /// content in the middle of what the safe area leaves of it, cut to the
-/// panel, and — when it rests at more than one detent — a drag indicator
-/// along its top. A press on the card stops there: it is not a press
+/// panel, and — when it rests at more than one detent, or the content
+/// asks for it — a drag indicator along its top. A press on the card stops there: it is not a press
 /// outside the sheet.
 struct SheetCardContent: NodeContent {
     let interaction: SheetInteraction
@@ -367,6 +373,9 @@ struct SheetCardContent: NodeContent {
     static let indicatorSize = Size(width: 36, height: 5)
     /// From the card's top edge to the indicator's.
     static let indicatorInset = 5.0
+    /// Where a press is on the indicator: this much of the card's top,
+    /// around its middle.
+    static let indicatorReach = Size(width: 80, height: 22)
 
     var hitTarget: HitTarget? { target }
     var clipsChildren: Bool { true }

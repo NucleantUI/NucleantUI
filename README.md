@@ -391,7 +391,9 @@ Along the bottom, a sheet rests at its `.presentationDetents` — `.medium`,
 safe area, out of what there is up to near the window's top. It opens at
 the smallest, or at the one `selection:` holds; writing the selection
 moves it, animated inside `withAnimation`. With more than one detent the
-card has a drag indicator. Dragged, the card grows and shrinks between
+card has a drag indicator along its top; `.presentationDragIndicator(_:)`
+with `.visible` or `.hidden` decides instead, for a sheet in the middle
+too. Dragged, the card grows and shrinks between
 its detents, stretches a little past the largest, and moves down below
 the smallest; let go at rest it goes to the nearest, flicked to the next
 one the way it was going — setting the selection — and down past the
@@ -401,7 +403,10 @@ starts on a button inside drags the sheet without pressing the button;
 one on something that takes drags itself (a slider, a text editor, a
 `DragGesture`) is that view's. On a touch host a scroll view inside keeps
 the drags it can scroll by: pulled down it scrolls until it is at its top,
-and pushed up it scrolls once the sheet is at its largest detent.
+and pushed up it scrolls once the sheet is at its largest detent — or,
+with `.presentationContentInteraction(.scrolls)`, until it is at its end,
+and the sheet grows after. A drag that starts on the drag indicator
+always moves the sheet.
 
 `.fullScreenCover(isPresented:)` and `.fullScreenCover(item:)` present over
 the whole window, laid out inside the safe area as the root view is; only
