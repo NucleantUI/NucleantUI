@@ -1,0 +1,44 @@
+//
+//  JournalApp.swift
+//  Journal
+//
+//  A journal whose every screen past the list is presented over it:
+//
+//  * "New Entry" presents the compose form with `.sheet(isPresented:)`. The
+//    form reads `dismiss` from its environment for Cancel and Save. Once
+//    something is written it has `.interactiveDismissDisabled()`, so a press
+//    outside it or Escape no longer puts it away, and Cancel asks first — in
+//    a small sheet of its own, presented over the form. The sheet's
+//    `onDismiss` throws away whatever draft is left.
+//  * Pressing an entry presents it with `.sheet(item:)`: the item is the
+//    entry, and setting it to another entry would present that one's sheet
+//    in its place.
+//  * "Read" on a row presents the reader with `.fullScreenCover(item:)`,
+//    over the whole window. Only its own Close button puts it away. The
+//    cover's `onDismiss` is where the list learns the reader is gone.
+//  * The entry's sheet has "Read Full Screen" as well: a
+//    `.fullScreenCover(isPresented:)` presented from inside a sheet, which
+//    comes up over it and leaves it standing underneath.
+//
+//  What is presented is built in the environment of the view that presents
+//  it: the appearance the root applies with `.colorScheme` reaches every
+//  sheet and the reader. A sheet is a card in the middle of a wide window
+//  and runs along the bottom of a narrow one — drag the window narrower
+//  than 600 points to see it change.
+//
+//  The journal is an `@Observable` class the root owns in `@State`; which
+//  sheet is up is the list screen's own `@State`.
+//
+
+import NucleantUI
+
+@main
+struct JournalApp: NucleantApp {
+    var body: some Scene {
+        WindowGroup("Journal") {
+            JournalRoot()
+        }
+        .defaultSize(width: 760, height: 640)
+        .commands { AppearanceCommands() }
+    }
+}
