@@ -141,6 +141,12 @@ public final class ViewHost {
     /// slot draws from it.
     private let popoverPresenter = PopoverPresenter()
 
+    /// The sheets and full-screen covers on screen (`.sheet`,
+    /// `.fullScreenCover`): the modifiers keep the stack in step with
+    /// their bindings, the overlay draws it, and the views under it take
+    /// no input meanwhile.
+    private let presentationPresenter = PresentationPresenter()
+
     /// The innermost `.contextMenu` under the press in flight, for a touch
     /// host where a held press opens it.
     private var contextMenuHit: Hit<ContextMenuSource>?
@@ -230,6 +236,11 @@ public final class ViewHost {
             self?.presentMenu(items)
         }
         environment.popoverPresenter = popoverPresenter
+        environment.presentationPresenter = presentationPresenter
+        // The view that had the keys is under what was just presented.
+        presentationPresenter.onPresent = { [weak self] in
+            self?.clearFocus()
+        }
         arena.cancelPress = { [weak self] pointer, point in
             self?.cancelPress(pointer, at: point)
         }
@@ -491,13 +502,21 @@ public final class ViewHost {
         )
         context.transaction = transaction
         let overlay = _HostOverlay(
+            presentations: presentationPresenter,
+            safeArea: safeArea,
             popovers: popoverPresenter,
             contextMenu: contextMenu.map { menu in
                 ContextMenuOverlay(anchor: menu.anchor, controller: menu.controller)
             }
         )
         rootNode = buildNode(
-            _HostRoot(content: root, overlay: AnyView(overlay), capture: self.overlay, safeArea: safeArea),
+            _HostRoot(
+                content: root,
+                overlay: AnyView(overlay),
+                capture: self.overlay,
+                safeArea: safeArea,
+                presentations: presentationPresenter
+            ),
             &context
         )
         releaseDeparted()
@@ -1174,7 +1193,8 @@ public final class ViewHost {
         // Escape closes what is open over the window, one thing per press,
         // the top one first. An open menu has the keys, as on macOS, so it
         // goes before any view. A popover goes after the views' own
-        // `.onKeyPress`, so a view can keep Escape for itself.
+        // `.onKeyPress`, so a view can keep Escape for itself, and a sheet
+        // after the popovers, which are over it.
         let isEscape = keyCode == 0x35 && !isRepeat
         if isEscape, contextMenu != nil {
             dismissContextMenu()
@@ -1183,6 +1203,9 @@ public final class ViewHost {
         if offerKeyPress(press) { return }
         if isEscape, let innermost = popoverPresenter.popovers.last {
             innermost.dismiss()
+            return
+        }
+        if isEscape, presentationPresenter.dismissTopmostInteractively() {
             return
         }
         let focused = focusedTarget()
@@ -1200,7 +1223,13 @@ public final class ViewHost {
     /// backward), wrapping around; whether there was one to go to.
     private func moveFocus(backward: Bool) -> Bool {
         var stops: [FocusTarget] = []
-        rootNode?.tabStops(into: &stops)
+        // Under a sheet or a cover the views are out of reach: Tab walks
+        // what is over the window.
+        if presentationPresenter.isPresenting, let rootNode, rootNode.children.count == 2 {
+            rootNode.children[1].tabStops(into: &stops)
+        } else {
+            rootNode?.tabStops(into: &stops)
+        }
         guard !stops.isEmpty else { return false }
         let current = focused.flatMap { owner in stops.firstIndex { $0.owner === owner } }
         let next: Int
