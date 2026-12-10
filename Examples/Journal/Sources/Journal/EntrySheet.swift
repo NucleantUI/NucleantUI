@@ -11,6 +11,12 @@ import Observation
 
 /// What pressing an entry presents: the entry, with Done, Delete, and a
 /// way into the reader.
+///
+/// Along the bottom of a narrow window it rests at half height or full,
+/// `.presentationDetents` with a selection: dragging it sets the
+/// selection, and Expand and Collapse set it to move the sheet. Dragged
+/// down past half height, it is dismissed. On a touch screen the text
+/// scrolls; pulled down at its top, the sheet comes down instead.
 @View
 struct EntrySheet {
     let journal: Journal
@@ -18,6 +24,9 @@ struct EntrySheet {
 
     @Environment(\.dismiss) private var dismiss
     @State private var isReading = false
+    /// Which height the sheet rests at: this view's own state, which the
+    /// sheet and its buttons both write.
+    @State private var detent = PresentationDetent.medium
 
     var body: some View {
         let journal = self.journal
@@ -32,6 +41,12 @@ struct EntrySheet {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                     Spacer()
+                    Button(detent == .large ? "Collapse" : "Expand") {
+                        withAnimation(.spring(duration: 0.35, bounce: 0)) {
+                            detent = detent == .large ? .medium : .large
+                        }
+                    }
+                    .frame(width: 80, alignment: .trailing)
                     Button("Done") { dismiss() }
                 }
                 Text(entry.title).font(.title2)
@@ -51,6 +66,7 @@ struct EntrySheet {
                 }
             }
             .padding(20)
+            .presentationDetents([.medium, .large], selection: $detent)
             // A cover presented from inside a sheet comes up over the
             // sheet, which is still there when the cover has gone.
             .fullScreenCover(isPresented: $isReading) {

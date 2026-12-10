@@ -7,12 +7,16 @@
 //  * "New Entry" presents the compose form with `.sheet(isPresented:)`. The
 //    form reads `dismiss` from its environment for Cancel and Save. Once
 //    something is written it has `.interactiveDismissDisabled()`, so a press
-//    outside it or Escape no longer puts it away, and Cancel asks first — in
-//    a small sheet of its own, presented over the form. The sheet's
-//    `onDismiss` throws away whatever draft is left.
+//    outside it, Escape or dragging it down no longer puts it away, and
+//    Cancel asks first — in a small sheet of its own, presented over the
+//    form, one `.height` detent tall along the bottom of a narrow window.
+//    The sheet's `onDismiss` throws away whatever draft is left.
 //  * Pressing an entry presents it with `.sheet(item:)`: the item is the
 //    entry, and setting it to another entry would present that one's sheet
-//    in its place.
+//    in its place. Along the bottom of a narrow window it rests at half
+//    height or full — `.presentationDetents([.medium, .large], selection:)`
+//    — and is dragged between them, or down to dismiss it. Its Expand
+//    button moves it by writing the selection.
 //  * "Read" on a row presents the reader with `.fullScreenCover(item:)`,
 //    over the whole window. Only its own Close button puts it away. The
 //    cover's `onDismiss` is where the list learns the reader is gone.

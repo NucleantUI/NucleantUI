@@ -99,5 +99,7 @@ struct DiscardSheet {
         }
         .padding(24)
         .frame(width: 300)
+        // Along the bottom of a narrow window, no taller than it needs.
+        .presentationDetents([.height(170)])
     }
 }
