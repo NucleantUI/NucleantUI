@@ -16,7 +16,10 @@ import Observation
 /// `.presentationDetents` with a selection: dragging it sets the
 /// selection, and Expand and Collapse set it to move the sheet. Dragged
 /// down past half height, it is dismissed. On a touch screen the text
-/// scrolls; pulled down at its top, the sheet comes down instead.
+/// scrolls first — `.presentationContentInteraction(.scrolls)` — so pushed
+/// up it scrolls to its end before the sheet grows, and pulled down at its
+/// top the sheet comes down instead. The drag indicator along the top
+/// always moves the sheet.
 @View
 struct EntrySheet {
     let journal: Journal
@@ -67,6 +70,7 @@ struct EntrySheet {
             }
             .padding(20)
             .presentationDetents([.medium, .large], selection: $detent)
+            .presentationContentInteraction(.scrolls)
             // A cover presented from inside a sheet comes up over the
             // sheet, which is still there when the cover has gone.
             .fullScreenCover(isPresented: $isReading) {

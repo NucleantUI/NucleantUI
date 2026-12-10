@@ -64,6 +64,9 @@ struct ComposeSheet {
         .padding(20)
         // With something written, only Cancel and Save put the form away.
         .interactiveDismissDisabled(hasText)
+        // One height, so the card has no drag indicator of its own: it is
+        // shown while dragging the form down still puts it away.
+        .presentationDragIndicator(hasText ? .hidden : .visible)
         // A sheet over the sheet. Its content has a size of its own, so in
         // a wide window its card fits it.
         .sheet(isPresented: $isAskingToDiscard) {
