@@ -219,7 +219,8 @@ final class AnyViewStorageOf<V: View>: AnyViewStorage {
 }
 
 /// What `ViewHost` actually builds: the app's root, and over it whatever
-/// the host is presenting — popovers, a context menu. Two fixed slots, so
+/// the host is presenting — sheets, covers, popovers, a context menu. Two
+/// fixed slots, so
 /// the root keeps its path (`[0]`) whether or not anything is over it, and
 /// a presentation coming and going only rebuilds slot `[1]`.
 @View
@@ -230,6 +231,9 @@ struct _HostRoot {
     let capture: OverlayCapture
     /// What slot `[0]` is laid out clear of.
     let safeArea: SafeArea
+    /// The sheets and covers open: while there are any, slot `[0]` takes
+    /// no input.
+    let presentations: PresentationPresenter
 
     var body: Never { bodyUnavailable() }
 }
@@ -248,15 +252,21 @@ final class OverlayCapture {
     var frame: RenderBoundaries<NucleantRenderNode>.Frame?
 }
 
-/// Slot `[1]`: the open popovers, and over them the context menu if one is
-/// open — a menu opened from a popover's content sits above it.
+/// Slot `[1]`: the open sheets and covers, over them the open popovers,
+/// and over those the context menu if one is open — a popover opened from
+/// a sheet's content sits above the sheet, a menu opened from a popover's
+/// above the popover.
 @View
 struct _HostOverlay {
+    let presentations: PresentationPresenter
+    /// What the sheets and covers lay their content out clear of.
+    let safeArea: SafeArea
     let popovers: PopoverPresenter
     let contextMenu: ContextMenuOverlay?
 
     var body: some View {
         ZStack(alignment: .topLeading) {
+            PresentationOverlay(presenter: presentations, safeArea: safeArea)
             PopoverOverlay(presenter: popovers)
             if let contextMenu {
                 contextMenu
@@ -269,7 +279,10 @@ extension _HostRoot: BuiltinView {
     func makeNode(_ context: inout BuildContext) -> ViewNode {
         let content = context.child(0) { ctx in buildNode(self.content, &ctx) }
         let overlay = context.child(1) { ctx in buildNode(self.overlay, &ctx) }
-        return ContentNode(content: HostRootContent(capture: capture, safeArea: safeArea), children: [content, overlay])
+        return ContentNode(
+            content: HostRootContent(capture: capture, safeArea: safeArea, presentations: presentations),
+            children: [content, overlay]
+        )
     }
 }
 
@@ -279,9 +292,19 @@ extension _HostRoot: BuiltinView {
 /// transparent group that flattening would drop, shifting the slots. Slot
 /// `[0]` paints into the window's list; slot `[1]` into the capture, for
 /// the host to composite last.
+///
+/// While a sheet or a cover is open only slot `[1]` is hit tested: the
+/// views under a presentation are out of reach of every press, hover,
+/// wheel and drop, wherever on the window it lands.
 struct HostRootContent: NodeContent {
     let capture: OverlayCapture
     let safeArea: SafeArea
+    let presentations: PresentationPresenter
+
+    func hitTestOrder(node: ViewNode) -> [ViewNode]? {
+        guard presentations.isPresenting, node.children.count == 2 else { return nil }
+        return [node.children[1]]
+    }
 
     func sizeThatFits(_ proposal: ProposedSize, node: ViewNode) -> Size {
         proposal.replacingUnspecifiedDimensions()
