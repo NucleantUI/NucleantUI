@@ -7,7 +7,8 @@
 //  the host draws the content over the whole of its window, on a page of
 //  the window's own background, laid out inside the safe area as the app's
 //  root is. The page comes up from the bottom edge and leaves the same way.
-//  Only the content puts it away — by its binding, or with `dismiss`.
+//  Only the content puts it away — by its binding, or with `dismiss`. The
+//  content can give the page a `.presentationBackground` of its own.
 //
 
 extension View {
@@ -181,55 +182,90 @@ struct ItemFullScreenCoverModifier<Presenter: View, Item: Identifiable, Cover: V
 struct FullScreenCoverLayer<Content: View> {
     let content: Content
 
+    /// Where the content files a `.presentationBackground` view.
+    @State private var background = PresentationBackgroundSlot()
+
     var body: some View {
-        content._fullScreenCoverPage()
+        FullScreenCoverPage(
+            content: content._presentationBackgroundSlot(background),
+            backdrop: PresentationBackdrop(slot: background)
+        )
     }
 }
 
-extension View {
-    /// Draws this view — a full-screen cover's content — on a page that
-    /// fills the window.
-    func _fullScreenCoverPage() -> some View {
-        _ModifierView(content: self, modifier: FullScreenCoverPageModifier())
+/// A full-screen cover's page, with the content — child `[0]` — and behind
+/// it what the content gave as its `.presentationBackground` view — child
+/// `[1]`, built after the content so it finds what the content filed.
+/// Built again whenever its parent is: the page's color is resolved where
+/// it is built.
+@View
+struct FullScreenCoverPage<Content: View> {
+    let content: Content
+    let backdrop: PresentationBackdrop
+
+    var body: Never { bodyUnavailable() }
+
+    func _isEquivalent(to other: FullScreenCoverPage<Content>) -> Bool { false }
+}
+
+extension FullScreenCoverPage: BuiltinView {
+    func makeNode(_ context: inout BuildContext) -> ViewNode {
+        let fill = BackgroundStyle().paint(in: context.environment)
+        let content = context.child(0) { ctx in buildNode(self.content, &ctx) }
+        let backdrop = context.child(1) { ctx in buildNode(self.backdrop, &ctx) }
+        return ContentNode(content: FullScreenCoverPageContent(fill: fill), children: [content, backdrop])
     }
 }
 
-/// `_fullScreenCoverPage()`. Built again whenever its parent is — the
-/// page's color is resolved where it is built.
-struct FullScreenCoverPageModifier: PrimitiveModifier {
-    func makeContent(_ context: inout BuildContext) -> FullScreenCoverPageContent {
-        FullScreenCoverPageContent(fill: BackgroundStyle().paint(in: context.environment))
-    }
-
-    func _isEquivalent(to other: FullScreenCoverPageModifier) -> Bool { false }
-}
-
-/// A full-screen cover's page: the window's background over all of the
-/// window, with the content in the middle of its safe area — which is the
-/// content's to reach out into with `.ignoresSafeArea`, as the root view's
-/// is. A press anywhere on the page stops there.
+/// A full-screen cover's page over all of the window, filled with the
+/// content's `.presentationBackground` — a style, a view over all of it,
+/// or both — or the window's background when it has none; the content in
+/// the middle of its safe area — which is the content's to reach out into
+/// with `.ignoresSafeArea`, as the root view's is. A press anywhere on the
+/// page stops there.
 struct FullScreenCoverPageContent: NodeContent {
+    /// The window's background, for a page the content gives none.
     let fill: _ResolvedPaint
     let target = HitTarget(onPress: { _ in })
 
     var hitTarget: HitTarget? { target }
     var clipsChildren: Bool { true }
 
+    /// The background view first: it is drawn under the content, and the
+    /// content is hit first.
+    func hitTestOrder(node: ViewNode) -> [ViewNode]? {
+        guard node.children.count == 2 else { return nil }
+        return [node.children[1], node.children[0]]
+    }
+
     func sizeThatFits(_ proposal: ProposedSize, node: ViewNode) -> Size {
         proposal.replacingUnspecifiedDimensions()
     }
 
     func place(node: ViewNode, in rect: Rect, proposal: ProposedSize, context: DrawContext, into list: inout DisplayList) {
-        list.append(.shape(ShapeDraw(
-            path: Path(rect),
-            bounds: rect,
-            fill: context.resolve(fill)
-        )), under: context.drawState)
+        guard node.children.count == 2 else { return }
+        let content = node.children[0]
+        let backdrop = node.children[1]
+        let cut = context.clipped(to: rect)
 
-        guard let child = node.singleChild else { return }
+        // What the content gave as its background; the window's when it
+        // gave nothing.
+        let style = content.preference(PresentationBackgroundStyleKey.self) ?? nil
+        let hasView = backdrop.singleChild != nil
+        if let paint = style ?? (hasView ? nil : fill) {
+            list.append(.shape(ShapeDraw(
+                path: Path(rect),
+                bounds: rect,
+                fill: context.resolve(paint)
+            )), under: context.drawState)
+        }
+        if hasView {
+            backdrop.place(in: rect, proposal: ProposedSize(rect.size), context: cut, into: &list)
+        }
+
         let safe = rect.insetBy(context.safeArea.total)
         let offered = ProposedSize(safe.size)
-        var size = child.sizeThatFits(offered)
+        var size = content.sizeThatFits(offered)
         size.width = max(0, min(size.width, safe.width))
         size.height = max(0, min(size.height, safe.height))
         let frame = Rect(
@@ -238,6 +274,6 @@ struct FullScreenCoverPageContent: NodeContent {
             width: size.width,
             height: size.height
         )
-        child.place(in: frame, proposal: offered, context: context.clipped(to: rect), into: &list)
+        content.place(in: frame, proposal: offered, context: cut, into: &list)
     }
 }

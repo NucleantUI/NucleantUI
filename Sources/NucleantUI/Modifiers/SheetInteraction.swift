@@ -48,6 +48,10 @@ final class SheetInteraction {
     /// `SheetCardContent`.
     @ObservationIgnored var overhang = 0.0
 
+    /// How round the card is: the content's `.presentationCornerRadius`,
+    /// or the system's.
+    @ObservationIgnored var cornerRadius = SheetCardContent.cornerRadius
+
     /// Whether the card has its drag indicator along its top.
     @ObservationIgnored var showsDragIndicator = false
 

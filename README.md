@@ -413,6 +413,15 @@ the whole window, laid out inside the safe area as the root view is; only
 the content puts a cover away. Both come up from the bottom edge and leave
 the same way.
 
+`.presentationBackground(_:)` fills a sheet's card or a cover's page with a
+style in place of the system's background — a translucent one lets what
+is under it show through, and `.clear` on a cover leaves only its content
+over the window. `.presentationBackground(alignment:content:)` puts a view
+there instead, filling the whole card or page, safe area and all, under
+the content and pressed after it. `.presentationCornerRadius(_:)` rounds
+a sheet's card, along the bottom and in the middle alike; `nil` is the
+system's radius.
+
 The content is built in the environment of the view that presents it —
 its `.environment` objects, tint, font and color scheme — with `dismiss`
 and `isPresented` set for the presentation: `dismiss()` sets the binding

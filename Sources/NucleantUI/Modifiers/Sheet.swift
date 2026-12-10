@@ -11,7 +11,8 @@
 //  The card comes up from the bottom edge and leaves the same way. A press
 //  outside it dismisses it, and so does Escape, and so does dragging it
 //  down (SheetInteraction.swift), unless the content has
-//  `.interactiveDismissDisabled()`.
+//  `.interactiveDismissDisabled()`. The content can give the card a
+//  `.presentationBackground` and a `.presentationCornerRadius` of its own.
 //
 
 extension View {
@@ -194,9 +195,15 @@ struct SheetLayer<Content: View> {
     /// placement tells the card it places.
     @State private var interaction = SheetInteraction()
 
+    /// Where the content files a `.presentationBackground` view.
+    @State private var background = PresentationBackgroundSlot()
+
     var body: some View {
-        content
-            ._sheetCard(interaction)
+        SheetCard(
+            content: content._presentationBackgroundSlot(background),
+            backdrop: PresentationBackdrop(slot: background),
+            interaction: interaction
+        )
             ._sheetPlaced(
                 interaction,
                 dragOffset: interaction.dragOffset,
@@ -219,11 +226,6 @@ extension View {
             dragOffset: dragOffset,
             ownSelection: ownSelection
         ))
-    }
-
-    /// Draws this view — a sheet's content — on a sheet's card.
-    func _sheetCard(_ interaction: SheetInteraction) -> some View {
-        _ModifierView(content: self, modifier: SheetCardModifier(interaction: interaction))
     }
 }
 
@@ -285,6 +287,8 @@ struct SheetPlacementContent: NodeContent {
 
     func place(node: ViewNode, in rect: Rect, proposal: ProposedSize, context: DrawContext, into list: inout DisplayList) {
         guard let card = node.singleChild else { return }
+        let asked = card.preference(PresentationCornerRadiusKey.self) ?? nil
+        interaction.cornerRadius = max(0, asked ?? SheetCardContent.cornerRadius)
         let safeArea = context.safeArea
         let insets = safeArea.total
         var inside = context
@@ -310,7 +314,7 @@ struct SheetPlacementContent: NodeContent {
                 },
                 tolerance: safeArea.tolerance
             )
-            interaction.overhang = SheetCardContent.cornerRadius
+            interaction.overhang = interaction.cornerRadius
         } else {
             let area = rect.insetBy(insets).insetBy(Self.margin)
             let offered = Size(
@@ -340,35 +344,55 @@ struct SheetPlacementContent: NodeContent {
     }
 }
 
-/// `_sheetCard(_:)`. Built again whenever its parent is — the card's
-/// colors are resolved where it is built.
-struct SheetCardModifier: PrimitiveModifier {
+/// A sheet's card, with the content — child `[0]` — and behind it what the
+/// content gave as its `.presentationBackground` view — child `[1]`, built
+/// after the content so it finds what the content filed. Built again
+/// whenever its parent is: the card's colors are resolved where it is
+/// built.
+@View
+struct SheetCard<Content: View> {
+    let content: Content
+    let backdrop: PresentationBackdrop
     let interaction: SheetInteraction
 
-    func makeContent(_ context: inout BuildContext) -> SheetCardContent {
-        SheetCardContent(
-            interaction: interaction,
-            fill: BackgroundStyle.secondaryBackground.paint(in: context.environment),
-            stroke: SeparatorShapeStyle().paint(in: context.environment),
-            indicator: HierarchicalShapeStyle.tertiary.paint(in: context.environment)
-        )
-    }
+    var body: Never { bodyUnavailable() }
 
-    func _isEquivalent(to other: SheetCardModifier) -> Bool { false }
+    func _isEquivalent(to other: SheetCard<Content>) -> Bool { false }
 }
 
-/// A sheet's card: a rounded panel the size it is placed at, with the
-/// content in the middle of what the safe area leaves of it, cut to the
-/// panel, and — when it rests at more than one detent, or the content
-/// asks for it — a drag indicator along its top. A press on the card stops there: it is not a press
-/// outside the sheet.
+extension SheetCard: BuiltinView {
+    func makeNode(_ context: inout BuildContext) -> ViewNode {
+        let environment = context.environment
+        let content = context.child(0) { ctx in buildNode(self.content, &ctx) }
+        let backdrop = context.child(1) { ctx in buildNode(self.backdrop, &ctx) }
+        return ContentNode(
+            content: SheetCardContent(
+                interaction: interaction,
+                fill: BackgroundStyle.secondaryBackground.paint(in: environment),
+                stroke: SeparatorShapeStyle().paint(in: environment),
+                indicator: HierarchicalShapeStyle.tertiary.paint(in: environment)
+            ),
+            children: [content, backdrop]
+        )
+    }
+}
+
+/// A sheet's card: a rounded panel the size it is placed at, filled with
+/// the content's `.presentationBackground` — a style, a view over all of
+/// it, or both — or the system's background when it has none; the content
+/// in the middle of what the safe area leaves of it, cut to the panel;
+/// and — when it rests at more than one detent, or the content asks for
+/// it — a drag indicator along its top. A press on the card stops there:
+/// it is not a press outside the sheet.
 struct SheetCardContent: NodeContent {
     let interaction: SheetInteraction
+    /// The system's background, for a card the content gives none.
     let fill: _ResolvedPaint
     let stroke: _ResolvedPaint
     let indicator: _ResolvedPaint
     let target = HitTarget(onPress: { _ in })
 
+    /// The radius a card has unless its content asks for another.
     static let cornerRadius = 14.0
     static let indicatorSize = Size(width: 36, height: 5)
     /// From the card's top edge to the indicator's.
@@ -380,39 +404,53 @@ struct SheetCardContent: NodeContent {
     var hitTarget: HitTarget? { target }
     var clipsChildren: Bool { true }
 
+    /// The background view first: it is drawn under the content, and the
+    /// content is hit first.
+    func hitTestOrder(node: ViewNode) -> [ViewNode]? {
+        guard node.children.count == 2 else { return nil }
+        return [node.children[1], node.children[0]]
+    }
+
     func sizeThatFits(_ proposal: ProposedSize, node: ViewNode) -> Size {
-        node.singleChild?.sizeThatFits(proposal) ?? proposal.replacingUnspecifiedDimensions()
+        node.children.first?.sizeThatFits(proposal) ?? proposal.replacingUnspecifiedDimensions()
     }
 
     func place(node: ViewNode, in rect: Rect, proposal: ProposedSize, context: DrawContext, into list: inout DisplayList) {
-        let radius = Self.cornerRadius
+        guard node.children.count == 2 else { return }
+        let content = node.children[0]
+        let backdrop = node.children[1]
+        let radius = interaction.cornerRadius
         let floats = interaction.overhang == 0
         let shape = Rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + interaction.overhang)
-        list.append(.shape(ShapeDraw(
-            path: Path(roundedRect: shape, cornerRadius: radius),
-            bounds: shape,
-            fill: context.resolve(fill)
-        )), under: context.drawState)
+        let cut = context.clipped(to: shape, cornerRadius: radius)
 
-        if let child = node.singleChild {
-            let inner = rect.insetBy(context.safeArea.total)
-            let offered = ProposedSize(inner.size)
-            var size = child.sizeThatFits(offered)
-            size.width = max(0, min(size.width, inner.width))
-            size.height = max(0, min(size.height, inner.height))
-            let frame = Rect(
-                x: inner.midX - size.width / 2,
-                y: inner.midY - size.height / 2,
-                width: size.width,
-                height: size.height
-            )
-            child.place(
-                in: frame,
-                proposal: offered,
-                context: context.clipped(to: shape, cornerRadius: radius),
-                into: &list
-            )
+        // What the content gave as its background; the system's when it
+        // gave nothing.
+        let style = content.preference(PresentationBackgroundStyleKey.self) ?? nil
+        let hasView = backdrop.singleChild != nil
+        if let paint = style ?? (hasView ? nil : fill) {
+            list.append(.shape(ShapeDraw(
+                path: Path(roundedRect: shape, cornerRadius: radius),
+                bounds: shape,
+                fill: context.resolve(paint)
+            )), under: context.drawState)
         }
+        if hasView {
+            backdrop.place(in: shape, proposal: ProposedSize(shape.size), context: cut, into: &list)
+        }
+
+        let inner = rect.insetBy(context.safeArea.total)
+        let offered = ProposedSize(inner.size)
+        var size = content.sizeThatFits(offered)
+        size.width = max(0, min(size.width, inner.width))
+        size.height = max(0, min(size.height, inner.height))
+        let frame = Rect(
+            x: inner.midX - size.width / 2,
+            y: inner.midY - size.height / 2,
+            width: size.width,
+            height: size.height
+        )
+        content.place(in: frame, proposal: offered, context: cut, into: &list)
 
         // Over the content, as the system's is.
         if interaction.showsDragIndicator {
@@ -430,8 +468,9 @@ struct SheetCardContent: NodeContent {
             )), under: context.drawState)
         }
 
-        // A floating card is outlined, as a popover's panel is.
-        if floats {
+        // A floating card of the system's background is outlined, as a
+        // popover's panel is; one the content fills is all the content's.
+        if floats, style == nil, !hasView {
             list.append(.shape(ShapeDraw(
                 path: Path(roundedRect: shape, cornerRadius: radius),
                 bounds: shape,
