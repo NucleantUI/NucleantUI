@@ -158,6 +158,10 @@ final class PresentationSource {
     /// The node of what is presented, over the window, while it is.
     weak var layer: ViewNode?
 
+    /// A sheet's drag and where it rests, for the host to report a drag on
+    /// its card to. Nil for a full-screen cover.
+    weak var interaction: SheetInteraction?
+
     /// `.interactiveDismissDisabled()` in what is presented: asked of the
     /// layer as it stands, when the user tries to dismiss it.
     var isInteractiveDismissDisabled: Bool {

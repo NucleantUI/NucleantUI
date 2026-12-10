@@ -359,6 +359,7 @@ Button("New Entry") { isComposing = true }
     }
     .sheet(item: $opened) { entry in               // one sheet per item
         EntryDetail(entry: entry)
+            .presentationDetents([.medium, .large], selection: $detent)
     }
     .fullScreenCover(isPresented: $isReading) {
         Reader()
@@ -381,7 +382,27 @@ middle of a wider one — as large as the content asks to be when offered a
 form's 540 × 620, so content that takes what it is offered gets the form
 and content with a size of its own gets a card that fits it. A press
 outside the card dismisses the sheet and goes no further, and so does
-Escape; `.interactiveDismissDisabled()` in the content takes both away.
+Escape, and so does dragging the card down; `.interactiveDismissDisabled()`
+in the content takes all three away.
+
+Along the bottom, a sheet rests at its `.presentationDetents` — `.medium`,
+`.large`, `.fraction(_:)`, `.height(_:)` or `.custom(_:)` with a
+`CustomPresentationDetent` — the heights of its content above the bottom
+safe area, out of what there is up to near the window's top. It opens at
+the smallest, or at the one `selection:` holds; writing the selection
+moves it, animated inside `withAnimation`. With more than one detent the
+card has a drag indicator. Dragged, the card grows and shrinks between
+its detents, stretches a little past the largest, and moves down below
+the smallest; let go at rest it goes to the nearest, flicked to the next
+one the way it was going — setting the selection — and down past the
+smallest it is dismissed. A sheet in the middle has no detents, and is
+dismissed by dragging it down far enough or fast enough. A drag that
+starts on a button inside drags the sheet without pressing the button;
+one on something that takes drags itself (a slider, a text editor, a
+`DragGesture`) is that view's. On a touch host a scroll view inside keeps
+the drags it can scroll by: pulled down it scrolls until it is at its top,
+and pushed up it scrolls once the sheet is at its largest detent.
+
 `.fullScreenCover(isPresented:)` and `.fullScreenCover(item:)` present over
 the whole window, laid out inside the safe area as the root view is; only
 the content puts a cover away. Both come up from the bottom edge and leave

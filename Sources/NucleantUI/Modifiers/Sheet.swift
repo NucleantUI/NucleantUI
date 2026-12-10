@@ -5,11 +5,13 @@
 //  `.sheet(isPresented:onDismiss:content:)` and
 //  `.sheet(item:onDismiss:content:)`. While the binding says so the host
 //  draws the content on a card over its window, on a scrim that dims what
-//  is under it: across the bottom of a narrow window, up to near its top;
-//  in the middle of a wider one, as large as the content asks to be within
-//  a form's size. The card comes up from the bottom edge and leaves the
-//  same way. A press outside it dismisses it, and so does Escape, unless
-//  the content has `.interactiveDismissDisabled()`.
+//  is under it: across the bottom of a narrow window, at the heights its
+//  `.presentationDetents` give, up to near the window's top; in the middle
+//  of a wider one, as large as the content asks to be within a form's size.
+//  The card comes up from the bottom edge and leaves the same way. A press
+//  outside it dismisses it, and so does Escape, and so does dragging it
+//  down (SheetInteraction.swift), unless the content has
+//  `.interactiveDismissDisabled()`.
 //
 
 extension View {
@@ -183,68 +185,90 @@ struct ItemSheetModifier<Presenter: View, Item: Identifiable, Sheet: View> {
 // MARK: - The layer
 
 /// A sheet over the window: the content on its card, the card where a
-/// sheet goes.
+/// sheet goes, moved by the drag.
 @View
 struct SheetLayer<Content: View> {
     let content: Content
 
-    /// What the placement tells the card it places.
-    @State private var geometry = SheetGeometry()
+    /// Where the sheet rests and how far it is dragged; what the
+    /// placement tells the card it places.
+    @State private var interaction = SheetInteraction()
 
     var body: some View {
         content
-            ._sheetCard(geometry)
-            ._sheetPlaced(geometry)
+            ._sheetCard(interaction)
+            ._sheetPlaced(
+                interaction,
+                dragOffset: interaction.dragOffset,
+                ownSelection: interaction.ownSelection
+            )
     }
-}
-
-/// What a sheet's placement works out for its card to draw by.
-@MainActor
-final class SheetGeometry {
-    /// How far the card's shape goes on past its bottom edge: its corner
-    /// radius where the card sits on the window's bottom edge — only the
-    /// top corners then show rounded — and nothing where it floats.
-    var overhang = 0.0
-
-    init() {}
 }
 
 extension View {
     /// Places this view — a sheet's card — where a sheet goes in the
-    /// window this fills.
-    func _sheetPlaced(_ geometry: SheetGeometry) -> some View {
-        _ModifierView(content: self, modifier: SheetPlacementModifier(geometry: geometry))
+    /// window this fills: at the detent the sheet rests at, dragged
+    /// `dragOffset` from there.
+    func _sheetPlaced(
+        _ interaction: SheetInteraction,
+        dragOffset: Double,
+        ownSelection: PresentationDetent?
+    ) -> some View {
+        _ModifierView(content: self, modifier: SheetPlacementModifier(
+            interaction: interaction,
+            dragOffset: dragOffset,
+            ownSelection: ownSelection
+        ))
     }
 
     /// Draws this view — a sheet's content — on a sheet's card.
-    func _sheetCard(_ geometry: SheetGeometry) -> some View {
-        _ModifierView(content: self, modifier: SheetCardModifier(geometry: geometry))
+    func _sheetCard(_ interaction: SheetInteraction) -> some View {
+        _ModifierView(content: self, modifier: SheetCardModifier(interaction: interaction))
     }
 }
 
-/// `_sheetPlaced(_:)`.
+/// `_sheetPlaced(_:dragOffset:ownSelection:)`.
 struct SheetPlacementModifier: PrimitiveModifier {
-    let geometry: SheetGeometry
+    let interaction: SheetInteraction
+    let dragOffset: Double
+    let ownSelection: PresentationDetent?
 
     func makeContent(_ context: inout BuildContext) -> SheetPlacementContent {
-        SheetPlacementContent(geometry: geometry)
+        // The sheet is built inside its presentation's environment, whose
+        // `dismiss` is that presentation's.
+        let source = context.environment.dismiss.source
+        interaction.source = source
+        source?.interaction = interaction
+        return SheetPlacementContent(
+            interaction: interaction,
+            dragOffset: dragOffset,
+            ownSelection: ownSelection
+        )
     }
 
     func _isEquivalent(to other: SheetPlacementModifier) -> Bool {
-        geometry === other.geometry
+        interaction === other.interaction
+            && dragOffset == other.dragOffset
+            && ownSelection == other.ownSelection
     }
 }
 
 /// Fills the window, and puts its child — the card — where a sheet goes.
 ///
 /// In a window narrower than `compactWidth` the card is as wide as the
-/// window and runs from near its top down to its bottom edge, its content
-/// kept clear of the safe area at the bottom and the sides. In a wider one
-/// the card is in the middle of the safe area, the size its content asks
-/// for when offered a form's size: content that takes what it is offered
-/// gets the form, content with a size of its own gets a card that fits it.
+/// window and runs up from its bottom edge to the detent it rests at — the
+/// detents the content gives with `.presentationDetents`, or the largest,
+/// near the window's top — its content kept clear of the safe area at the
+/// bottom and the sides. In a wider one the card is in the middle of the
+/// safe area, the size its content asks for when offered a form's size:
+/// content that takes what it is offered gets the form, content with a
+/// size of its own gets a card that fits it.
+///
+/// Either way the drag moves it, as `SheetInteraction` works out.
 struct SheetPlacementContent: NodeContent {
-    let geometry: SheetGeometry
+    let interaction: SheetInteraction
+    let dragOffset: Double
+    let ownSelection: PresentationDetent?
 
     /// A window at least this wide has its sheets in the middle.
     static let compactWidth = 600.0
@@ -266,8 +290,14 @@ struct SheetPlacementContent: NodeContent {
         var inside = context
         let frame: Rect
         if rect.width < Self.compactWidth {
-            let top = min(rect.minY + insets.top + Self.topGap, rect.maxY)
-            frame = Rect(x: rect.minX, y: top, width: rect.width, height: rect.maxY - top)
+            frame = interaction.placeAlongBottom(
+                in: rect,
+                top: min(rect.minY + insets.top + Self.topGap, rect.maxY),
+                bottomInset: insets.bottom,
+                detents: card.preference(PresentationDetentsKey.self) ?? nil,
+                dragOffset: dragOffset,
+                ownSelection: ownSelection
+            )
             // The card is under the top safe area, and on the others.
             inside.safeArea = SafeArea(
                 container: frame,
@@ -278,7 +308,7 @@ struct SheetPlacementContent: NodeContent {
                 },
                 tolerance: safeArea.tolerance
             )
-            geometry.overhang = SheetCardContent.cornerRadius
+            interaction.overhang = SheetCardContent.cornerRadius
         } else {
             let area = rect.insetBy(insets).insetBy(Self.margin)
             let offered = Size(
@@ -288,16 +318,18 @@ struct SheetPlacementContent: NodeContent {
             var size = card.sizeThatFits(ProposedSize(offered))
             size.width = max(0, min(size.width, area.width))
             size.height = max(0, min(size.height, area.height))
-            frame = Rect(
+            let resting = Rect(
                 x: (area.midX - size.width / 2).rounded(),
                 y: (area.midY - size.height / 2).rounded(),
                 width: size.width,
                 height: size.height
             )
+            frame = interaction.placeFloating(resting, dragOffset: dragOffset)
             // Inside the safe area on every side: none of it is the card's.
             inside.safeArea = .none
-            geometry.overhang = 0
+            interaction.overhang = 0
         }
+        interaction.cardFrame = frame
         card.place(in: frame, proposal: ProposedSize(frame.size), context: inside, into: &list)
     }
 }
@@ -305,13 +337,14 @@ struct SheetPlacementContent: NodeContent {
 /// `_sheetCard(_:)`. Built again whenever its parent is — the card's
 /// colors are resolved where it is built.
 struct SheetCardModifier: PrimitiveModifier {
-    let geometry: SheetGeometry
+    let interaction: SheetInteraction
 
     func makeContent(_ context: inout BuildContext) -> SheetCardContent {
         SheetCardContent(
-            geometry: geometry,
+            interaction: interaction,
             fill: BackgroundStyle.secondaryBackground.paint(in: context.environment),
-            stroke: SeparatorShapeStyle().paint(in: context.environment)
+            stroke: SeparatorShapeStyle().paint(in: context.environment),
+            indicator: HierarchicalShapeStyle.tertiary.paint(in: context.environment)
         )
     }
 
@@ -320,15 +353,20 @@ struct SheetCardModifier: PrimitiveModifier {
 
 /// A sheet's card: a rounded panel the size it is placed at, with the
 /// content in the middle of what the safe area leaves of it, cut to the
-/// panel. A press on the card stops there — it is not a press outside the
-/// sheet.
+/// panel, and — when it rests at more than one detent — a drag indicator
+/// along its top. A press on the card stops there: it is not a press
+/// outside the sheet.
 struct SheetCardContent: NodeContent {
-    let geometry: SheetGeometry
+    let interaction: SheetInteraction
     let fill: _ResolvedPaint
     let stroke: _ResolvedPaint
+    let indicator: _ResolvedPaint
     let target = HitTarget(onPress: { _ in })
 
     static let cornerRadius = 14.0
+    static let indicatorSize = Size(width: 36, height: 5)
+    /// From the card's top edge to the indicator's.
+    static let indicatorInset = 5.0
 
     var hitTarget: HitTarget? { target }
     var clipsChildren: Bool { true }
@@ -339,8 +377,8 @@ struct SheetCardContent: NodeContent {
 
     func place(node: ViewNode, in rect: Rect, proposal: ProposedSize, context: DrawContext, into list: inout DisplayList) {
         let radius = Self.cornerRadius
-        let floats = geometry.overhang == 0
-        let shape = Rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + geometry.overhang)
+        let floats = interaction.overhang == 0
+        let shape = Rect(x: rect.minX, y: rect.minY, width: rect.width, height: rect.height + interaction.overhang)
         list.append(.shape(ShapeDraw(
             path: Path(roundedRect: shape, cornerRadius: radius),
             bounds: shape,
@@ -365,6 +403,22 @@ struct SheetCardContent: NodeContent {
                 context: context.clipped(to: shape, cornerRadius: radius),
                 into: &list
             )
+        }
+
+        // Over the content, as the system's is.
+        if interaction.showsDragIndicator {
+            let size = Self.indicatorSize
+            let bar = Rect(
+                x: rect.midX - size.width / 2,
+                y: rect.minY + Self.indicatorInset,
+                width: size.width,
+                height: size.height
+            )
+            list.append(.shape(ShapeDraw(
+                path: Path(roundedRect: bar, cornerRadius: size.height / 2),
+                bounds: bar,
+                fill: context.resolve(indicator)
+            )), under: context.drawState)
         }
 
         // A floating card is outlined, as a popover's panel is.

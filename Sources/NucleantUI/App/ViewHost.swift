@@ -147,6 +147,12 @@ public final class ViewHost {
     /// no input meanwhile.
     private let presentationPresenter = PresentationPresenter()
 
+    /// The sheet whose card the press in flight went down on — its drag,
+    /// if the press turns out to be one (`SheetInteraction`).
+    private var sheetDragCandidate: SheetInteraction?
+    /// The sheet the press in flight is dragging.
+    private var sheetDrag: SheetInteraction?
+
     /// The innermost `.contextMenu` under the press in flight, for a touch
     /// host where a held press opens it.
     private var contextMenuHit: Hit<ContextMenuSource>?
@@ -735,6 +741,7 @@ public final class ViewHost {
                 return
             }
             caughtScroll = false
+            sheetDragCandidate = sheet(under: point)
             trackedScroller = scrollChain.first?.scroller
             trackedScroller?.beginTracking()
             if contextMenuHit != nil || (dragSourceHit != nil && scrollTarget != nil) {
@@ -788,6 +795,12 @@ public final class ViewHost {
 
     public func pointerUp(id: Int = 0, at point: Point) {
         if id == primaryPointer {
+            // A sheet let go of goes to where it was heading.
+            if let drag = sheetDrag {
+                sheetDrag = nil
+                InputTrace.log("sheet drag ends at \(point)")
+                drag.dragEnded(at: Scroller.now)
+            }
             // A press that only stopped a scroll view taps nothing.
             if caughtScroll, activeScroll != nil {
                 arena.cancelPointer(id)
@@ -861,6 +874,11 @@ public final class ViewHost {
         clearsFocusOnLift = false
         pointerLocation = point
         pressSerial += 1
+        sheetDragCandidate = nil
+        if let drag = sheetDrag {
+            sheetDrag = nil
+            drag.dragCancelled()
+        }
         // Let go of while scrolling, it carries on on its own; one only
         // touched is no longer tracked.
         trackedScroller?.endTracking()
@@ -906,7 +924,28 @@ public final class ViewHost {
                 }
                 return
             }
+            if let drag = sheetDrag {
+                withTransaction(\.tracksVelocity, true) {
+                    drag.dragChanged(to: point.y - touchStart.y, at: Scroller.now)
+                }
+                return
+            }
             let takesDrags = (gestures[id]?.hit.target.takesDrags ?? false) || arena.followsDrags(of: id)
+            // A press on a sheet's card moving up or down drags the sheet —
+            // unless what it is on takes drags itself, or a scroll view
+            // under it scrolls that way still.
+            if let candidate = sheetDragCandidate, !takesDrags, dragSourceHit == nil || scrollTarget != nil {
+                let dx = point.x - touchStart.x
+                let dy = point.y - touchStart.y
+                if (dx * dx + dy * dy).squareRoot() >= Self.scrollSlop {
+                    sheetDragCandidate = nil
+                    let scroller = scrollChain.first { $0.scroller?.moves(along: .vertical) == true }?.scroller
+                    if abs(dy) > abs(dx), candidate.takesDrag(dy: dy, over: scroller) {
+                        beginSheetDrag(candidate, at: point)
+                        return
+                    }
+                }
+            }
             if scrollTarget != nil, !takesDrags {
                 let dx = point.x - touchStart.x
                 let dy = point.y - touchStart.y
@@ -970,6 +1009,34 @@ public final class ViewHost {
             }
         }
         reportDrag(id: id, gesture: gesture, at: local, ended: false)
+    }
+
+    /// The sheet on top whose card is under `point`, while nothing is over
+    /// it — a popover, a menu.
+    private func sheet(under point: Point) -> SheetInteraction? {
+        guard contextMenu == nil, popoverPresenter.popovers.isEmpty,
+              let interaction = presentationPresenter.topmost?.source?.interaction,
+              interaction.cardFrame.contains(point)
+        else { return nil }
+        return interaction
+    }
+
+    /// The press was a drag of `interaction`'s sheet all along: what it
+    /// went down on lets go without a tap, nothing scrolls, and the sheet
+    /// follows the press from here.
+    private func beginSheetDrag(_ interaction: SheetInteraction, at point: Point) {
+        InputTrace.log("sheet drag begins at \(point)")
+        releasePrimaryGesture()
+        trackedScroller?.endTracking()
+        trackedScroller = nil
+        scrollTarget = nil
+        scrollChain = []
+        dragSourceHit = nil
+        contextMenuHit = nil
+        sheetDrag = interaction
+        withTransaction(\.tracksVelocity, true) {
+            interaction.dragChanged(to: point.y - touchStart.y, at: Scroller.now)
+        }
     }
 
     /// The hold timer from `pointerDown` firing: still the same press, and
