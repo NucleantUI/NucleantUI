@@ -1,6 +1,6 @@
 # Two textures mixed by name, `a` and `b`, wiping from one to the other at
 # `blend` — the class input, which the slider changes.
-#   pyshaderc texture_mix.py --target compute --texture a --texture b -o texture_mix.spv
+#   pyspirvc texture_mix.py --target compute --texture a --texture b -o texture_mix.spv
 class Mix:
     blend: float
 

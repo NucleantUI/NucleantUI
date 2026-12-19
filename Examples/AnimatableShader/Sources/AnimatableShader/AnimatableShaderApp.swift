@@ -5,8 +5,8 @@
 //  Shaders driven by an animation rather than by the clock.
 //
 //  Each `.py` in `Shaders/` is a ShaderToy port with its `time` swapped for
-//  `playhead`, the seconds of a `Clock` class it takes as its input. PyShader's
-//  build plugin compiles them to SPIR-V as the app builds (`pyshader.toml`),
+//  `playhead`, the seconds of a `Clock` class it takes as its input. PySpirv's
+//  build plugin compiles them to SPIR-V as the app builds (`pyspirv.toml`),
 //  and each runs through `SpirvFunction`, its input the playhead listed in a
 //  builder block. Nothing in them reads the real clock, so on their own they
 //  stand still.
@@ -59,7 +59,7 @@ struct ShaderScene: Identifiable {
     init(_ resource: String, title: String, readsPointer: Bool = false, motion: Motion) {
         guard let url = Bundle.module.url(forResource: resource, withExtension: "spv"),
               let data = try? Data(contentsOf: url)
-        else { fatalError("\(resource).spv is missing from the bundle — is it in pyshader.toml?") }
+        else { fatalError("\(resource).spv is missing from the bundle — is it in pyspirv.toml?") }
         self.id = resource
         self.title = title
         self.module = data.withUnsafeBytes { Array($0.bindMemory(to: UInt32.self)) }

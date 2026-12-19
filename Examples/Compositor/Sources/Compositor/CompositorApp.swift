@@ -15,8 +15,8 @@
 //    borrowing the one image.
 //  * The **shader** is written out from the stack (`CompositeShader`), so
 //    adding, hiding, reordering a layer or changing a blend mode is a new
-//    shader, compiled while the app runs (`PyShaderFunction`, from
-//    NucleantUI_PyShader). The mix sliders are its input, read through
+//    shader, compiled while the app runs (`PySpirvFunction`, from
+//    NucleantUI_PySpirv). The mix sliders are its input, read through
 //    observation, and are not.
 //  * The **export** goes the other way entirely: `renderImage` draws the
 //    same trees again, at a size the window never had, and the image is
@@ -133,7 +133,7 @@ private struct StagePane {
     }
 }
 
-/// The generated PyShader module, as it was handed to the compiler.
+/// The generated PySpirv module, as it was handed to the compiler.
 @View
 private struct SourcePane {
     let source: String

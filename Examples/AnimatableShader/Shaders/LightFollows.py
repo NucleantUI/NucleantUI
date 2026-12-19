@@ -3,7 +3,7 @@
 # The glow sat in the middle of the view; here it sits at `light`, the
 # `Light` the app animates — in pixels from the view's top left,
 # the way a tap reports it, and flipped here into y-up shader space.
-from pyshader import *
+from pyspirv import *
 
 
 def mainImage(fragColor: float4, fragCoord: float2, resolution: float2, light: float2) -> float4:

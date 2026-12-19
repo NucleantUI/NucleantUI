@@ -2,8 +2,8 @@
 //  ShaderModules.swift
 //  NucleantUIDemo
 //
-//  The demo's PyShader shaders, as the SPIR-V they were compiled to —
-//  `Shaders/<name>.py` beside `Shaders/<name>.spv`, the `pyshaderc` command
+//  The demo's PySpirv shaders, as the SPIR-V they were compiled to —
+//  `Shaders/<name>.py` beside `Shaders/<name>.spv`, the `pyspirvc` command
 //  in each `.py`'s header.
 //
 

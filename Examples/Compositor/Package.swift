@@ -8,7 +8,7 @@ import Foundation
 //   .package(url: "https://github.com/NucleantUI/NucleantUI.git", .upToNextMinor(from: "0.1.0"))
 //
 // Its shader is generated from the layer stack while it runs, so it is
-// compiled while it runs too: NucleantUI_PyShader's `PyShaderFunction` — the
+// compiled while it runs too: NucleantUI_PySpirv's `PySpirvFunction` — the
 // sibling checkout under `NUCLEANT_LOCAL_DEV=1`, its release otherwise.
 let localDev = ["1", "true", "yes"].contains(
     (ProcessInfo.processInfo.environment["NUCLEANT_LOCAL_DEV"] ?? "").lowercased()
@@ -20,15 +20,15 @@ let package = Package(
     dependencies: [
         .package(path: "../.."),
         localDev
-            ? .package(path: "../../../NucleantUI_PyShader")
-            : .package(url: "https://github.com/NucleantUI/NucleantUI_PyShader.git", .upToNextMinor(from: "0.0.1")),
+            ? .package(path: "../../../NucleantUI_PySpirv")
+            : .package(url: "https://github.com/NucleantUI/NucleantUI_PySpirv.git", .upToNextMinor(from: "0.0.1")),
     ],
     targets: [
         .executableTarget(
             name: "Compositor",
             dependencies: [
                 .product(name: "NucleantUI", package: "NucleantUI"),
-                .product(name: "NucleantUI_PyShader", package: "NucleantUI_PyShader"),
+                .product(name: "NucleantUI_PySpirv", package: "NucleantUI_PySpirv"),
             ]
         ),
     ]

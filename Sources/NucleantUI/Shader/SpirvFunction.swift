@@ -4,7 +4,7 @@
 //
 
 /// A SPIR-V module, used as it is — for code compiled by anything other than
-/// this framework: a `.spv` from the PyShader build plugin, glslang, a node
+/// this framework: a `.spv` from the PySpirv build plugin, glslang, a node
 /// graph.
 ///
 /// ```swift

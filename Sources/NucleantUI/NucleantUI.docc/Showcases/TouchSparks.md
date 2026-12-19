@@ -17,7 +17,7 @@ the view itself is one more instance: instance 0 is a quad over the whole
 view that returns `layer(uv)`, and every instance after it is a small quad at
 one spark.
 
-- The shader is PyShader, compiled to `sparks.spv` by PyShader's build plugin
+- The shader is PySpirv, compiled to `sparks.spv` by PySpirv's build plugin
   when the app builds. ``ShaderFunction/init(spirv:isAnimated:)`` runs it with
   ``ShaderArgument``s, which is how the sparks reach it: four floats each in
   one `.floatArray`.
@@ -33,7 +33,7 @@ one spark.
 
 ## The code
 
-```toml title="pyshader.toml"
+```toml title="pyspirv.toml"
 [sparks]
 source = "Shaders/sparks.py"
 target = "graphics"
@@ -42,7 +42,7 @@ arguments = ["sparks:floatArray"]
 ```
 
 ```py title="Shaders/sparks.py"
-from pyshader import *
+from pyspirv import *
 
 QUAD = [float2(-1.0, -1.0), float2(1.0, -1.0), float2(-1.0, 1.0),
         float2(-1.0, 1.0), float2(1.0, -1.0), float2(1.0, 1.0)]

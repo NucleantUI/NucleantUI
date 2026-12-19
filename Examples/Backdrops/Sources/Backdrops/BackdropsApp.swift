@@ -5,8 +5,8 @@
 //  Design an animated backdrop: pick a preset, then tune its colours,
 //  brightness, speed and scale.
 //
-//  The backdrop is a PyShader compute shader compiled to SPIR-V by the build
-//  (`Shaders/aurora.py`, listed in `pyshader.toml`) and run through
+//  The backdrop is a PySpirv compute shader compiled to SPIR-V by the build
+//  (`Shaders/aurora.py`, listed in `pyspirv.toml`) and run through
 //  `SpirvFunction`. Its input is the `Look` model itself. Moving a slider
 //  changes the model, and the shader reads the change through observation:
 //  the screen holding the backdrop never reads the model, so it is never

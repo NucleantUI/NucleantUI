@@ -5,7 +5,7 @@
 
 /// A shader as NucleantUI runs it: a SPIR-V module and the input it reads.
 ///
-/// Nothing here knows what the module was written in — GLSL, PyShader, a
+/// Nothing here knows what the module was written in — GLSL, PySpirv, a
 /// node graph, a `.spv` a build plugin produced. The host reads what it needs
 /// from the module itself: an `OpEntryPoint` for `GLCompute` is dispatched
 /// over every pixel, a `Vertex` + `Fragment` pair is drawn as geometry.
@@ -18,7 +18,7 @@
 /// `textures:` the view hands it at 4 and up, in order.
 ///
 /// Every image it samples is handed over as it is stored: top-down, row 0
-/// first. PyShader flips the read for it (`isTopDown`), so `layer(uv)` and
+/// first. PySpirv flips the read for it (`isTopDown`), so `layer(uv)` and
 /// `a(uv)` still read upright in y-up `uv`.
 public protocol ShaderProtocol {
     associatedtype Input: ShaderInput

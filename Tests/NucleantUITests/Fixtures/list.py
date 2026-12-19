@@ -1,5 +1,5 @@
 # Fixture: a compute module whose input is a list, compiled to list.spv with
-#   pyshaderc list.py --target compute -o list.spv
+#   pyspirvc list.py --target compute -o list.spv
 class Bar:
     color: float4
     value: float

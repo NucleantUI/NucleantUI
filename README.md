@@ -609,7 +609,7 @@ in the body; an array (`.floatArray`, `.float2/3/4Array`) is read through
 empty one reads as zero). Vectors are `Float2`/`Float3`/`Float4` — plain
 `Float` fields, so an array of them is copied into the buffer as the bytes
 it already is. They live in a storage buffer, so an array can be long.
-PyShader takes everything but the vector arrays. A change to a value
+PySpirv takes everything but the vector arrays. A change to a value
 re-dispatches the shader — a shader that reads no clock is otherwise drawn
 once — while the *set* of names and kinds is part of the compiled
 pipeline, so keep that stable and vary the values. `.shader(_:arguments:)`
@@ -624,7 +624,7 @@ A SPIR-V module with a vertex + fragment pair draws `vertices × instances`
 through a vertex + fragment pipeline into the same kind of slot, with no
 vertex buffers: the vertex stage places geometry from its vertex and instance
 indices and its input, so an array of N touches becomes N quads in one draw
-call, and only the pixels each quad covers are shaded. PyShader writes one as
+call, and only the pixels each quad covers are shaded. PySpirv writes one as
 `def vertex` and `def fragment` in one source; any `Shader` or `.shader(_:)`
 draws it:
 

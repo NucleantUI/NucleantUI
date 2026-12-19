@@ -45,7 +45,7 @@ let gradient = ShaderFunction(shaderToy: """
 """)
 ```
 
-## SPIR-V modules and PyShader
+## SPIR-V modules and PySpirv
 
 ``Shader``, `.shader(_:)` and `tex.shader(_:)` are generic over a
 ``ShaderProtocol`` type: a SPIR-V module and the input it reads. NucleantUI
@@ -67,10 +67,10 @@ Shader(SpirvFunction(spirv: glow) {
 The input is observed: a change to anything it packs is uploaded and redrawn
 with no view rebuilt.
 
-Shaders in Python syntax are [PyShader](https://github.com/NucleantUI/PyShader)'s.
+Shaders in Python syntax are [PySpirv](https://github.com/NucleantUI/PySpirv)'s.
 Compile them when the app is built with its build plugin, listing each `.py`
-in a `pyshader.toml` — the Backdrops and AnimatableShader examples do — or
-while the app runs with `PyShaderFunction` from NucleantUI_PyShader, as the
+in a `pyspirv.toml` — the Backdrops and AnimatableShader examples do — or
+while the app runs with `PySpirvFunction` from NucleantUI_PySpirv, as the
 Compositor example does with the shader it generates.
 
 `shader.render(into: texture)` runs a compute module over a ``RenderTexture``
@@ -115,7 +115,7 @@ and again only when an argument changes. One that does runs every frame.
 A SPIR-V module with a vertex + fragment pair is drawn without vertex
 buffers: the vertex stage places geometry from its vertex and instance
 indices and its input, so an array of N points becomes N quads in one draw
-call. PyShader writes one as `def vertex` and `def fragment` in one source.
+call. PySpirv writes one as `def vertex` and `def fragment` in one source.
 Any `Shader` draws it, given how many vertices and instances to draw:
 
 ```swift

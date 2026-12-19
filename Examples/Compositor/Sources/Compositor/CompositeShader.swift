@@ -14,7 +14,7 @@
 //  one fixed shader with a mode uniform:
 //
 //  * The *stack* — how many layers, in what order, with which blend — is the
-//    source, compiled while the app runs by `PyShaderFunction`. Changing any
+//    source, compiled while the app runs by `PySpirvFunction`. Changing any
 //    of it writes a new shader and a new module (a stack seen before is
 //    compiled once and kept).
 //  * The *mix* values are the shader's input: a `Mix` class with one field
@@ -27,7 +27,7 @@
 //
 
 import NucleantUI
-import NucleantUI_PyShader
+import NucleantUI_PySpirv
 
 /// The generated shader for one stack, with everything the view needs to
 /// hand it over.
@@ -35,7 +35,7 @@ import NucleantUI_PyShader
 struct CompositeShader {
 
     /// Its input, the mix values, read when it is packed.
-    let function: PyShaderFunction<ShaderTupleArguments<[Float]>>
+    let function: PySpirvFunction<ShaderTupleArguments<[Float]>>
     let textures: [ShaderTextureInput]
     /// The source, for the panel that shows it — this is an app about
     /// generating a shader, so it shows the shader it generated.
@@ -45,7 +45,7 @@ struct CompositeShader {
         let source = Self.source(for: stack)
         self.source = source
         let names = stack.enumerated().map { index, layer in layer.samplerName(at: index) }
-        self.function = PyShaderFunction(source, textures: names, isAnimated: false) {
+        self.function = PySpirvFunction(source, textures: names, isAnimated: false) {
             stack.map { Float($0.mix) }
         }
         self.textures = zip(names, stack).map { name, layer in

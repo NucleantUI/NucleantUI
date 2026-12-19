@@ -72,7 +72,7 @@ enum LayerTone: String, CaseIterable, Hashable {
 }
 
 /// How a layer is mixed into the stack below it. The names are the usual
-/// ones; what each becomes is one line of generated PyShader
+/// ones; what each becomes is one line of generated PySpirv
 /// (`CompositeShader`).
 enum LayerBlend: String, CaseIterable, Hashable {
     case normal, add, screen, multiply, difference

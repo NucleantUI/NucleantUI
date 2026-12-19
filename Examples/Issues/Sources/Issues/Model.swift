@@ -203,7 +203,7 @@ final class Tracker {
                 Project(id: 201, name: "Swapchain", color: Color(hex: 0xFF6B6B), subprojects: nil),
                 Project(id: 202, name: "Render nodes", color: Color(hex: 0xFF6B6B), subprojects: nil),
             ]),
-            Project(id: 300, name: "PyShader", color: Color(hex: 0x34C759), subprojects: nil),
+            Project(id: 300, name: "PySpirv", color: Color(hex: 0x34C759), subprojects: nil),
         ]
 
         let day = 86_400.0
