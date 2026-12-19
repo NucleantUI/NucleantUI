@@ -65,15 +65,15 @@ and ShaderArgument conforms to ShaderValue for now...
 make ShaderView generic to ShaderProtocol now also.. 
 
 
-# NucleantUI_PyShader package/repo
-we shouldnt bind PyShader to NucleantUI anymore, our ShaderProtocol is neutral to [UInt32], and instead introduce NucleantUI_PyShader package
-and then inside we example got PyShaderFunction, but that is still generic to ShaderInput / ShaderValue
-but this one focuses on PyShader Strings directly...
+# NucleantUI_PySpirv package/repo
+we shouldnt bind PySpirv to NucleantUI anymore, our ShaderProtocol is neutral to [UInt32], and instead introduce NucleantUI_PySpirv package
+and then inside we example got PySpirvFunction, but that is still generic to ShaderInput / ShaderValue
+but this one focuses on PySpirv Strings directly...
 
-we have also introduced BuildTool / CommandTool plugins which can precompile pyshader files into spirv files..
-so PyShaderFunction should just be for when using direct .py / or strings.. 
+we have also introduced BuildTool / CommandTool plugins which can precompile pyspirv files into spirv files..
+so PySpirvFunction should just be for when using direct .py / or strings.. 
 else we should just use the default Shaderfunctions being added to NucleantUI..
-Examples/ other Apps should also instead now just add PyShader / NucleantUI_PyShader themself when dealing with pyshader code..
+Examples/ other Apps should also instead now just add PySpirv / NucleantUI_PySpirv themself when dealing with pyspirv code..
 
 
 # default Spirv ShaderFunction
@@ -153,7 +153,7 @@ extension ObservableValue: ShaderValue {
 this was fine todo since we only hat one ShaderFunction to handle everything, but this shouldnt be required now...
 ```swift
     /// Whether this function places its own geometry — a `glslVertexStage`,
-    /// or a `def vertex` beside a `def fragment` in one PyShader module. The
+    /// or a `def vertex` beside a `def fragment` in one PySpirv module. The
     /// host draws it with a graphics pipeline rather than a compute dispatch,
     /// and it is the same `ShaderFunction` either way, so `.shader(_:)` takes
     /// it as it takes any other.
@@ -161,7 +161,7 @@ this was fine todo since we only hat one ShaderFunction to handle everything, bu
         switch language {
         case .glsl:
             return glslVertexStage != nil
-        case .pyshader:
+        case .pyspirv:
             return Self.definesStage("vertex", in: body) && Self.definesStage("fragment", in: body)
         case .spirv:
             // One module, one entry point — see `init(spirv:)`.
@@ -169,7 +169,7 @@ this was fine todo since we only hat one ShaderFunction to handle everything, bu
         }
     }
 
-    /// `def <name>(` at the start of a line of PyShader source.
+    /// `def <name>(` at the start of a line of PySpirv source.
     static func definesStage(_ name: String, in source: String) -> Bool {
         for line in source.split(separator: "\n", omittingEmptySubsequences: false) {
             let text = line.drop(while: { $0 == " " || $0 == "\t" })
@@ -185,15 +185,15 @@ this was fine todo since we only hat one ShaderFunction to handle everything, bu
 
 solving it:
 
-look into if PyShader can add info to SpirvBytecode that tells if 
+look into if PySpirv can add info to SpirvBytecode that tells if 
 shader is either just 
 main - just fragment shader
 fragment / vertex - if vertex function is present it should just know we both fragment + vertex
 
 
 
-# PyShader - main / fragment accepting class as argument input 
-when i say class i ofc mean what been done with pyshader converts class layout into structure in vulkan/spirv
+# PySpirv - main / fragment accepting class as argument input 
+when i say class i ofc mean what been done with pyspirv converts class layout into structure in vulkan/spirv
 but i dont get why when returning example glow in babylights experiment, has to be unpacked as seperate arguments in the fragment part
 shouldnt there be a way just to pass the whole structure as type and then fragment reads type.x type.intensity type.level or whatever the 
 class / structure defined..

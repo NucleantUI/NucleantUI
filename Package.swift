@@ -196,7 +196,7 @@ let package = Package(
         .executableTarget(
             name: "NucleantUIDemo",
             dependencies: ["NucleantUI", .product(name: "NucleantThorVG", package: "NucleantThorVG")],
-            // PyShader sources and the `.spv` each was compiled to (the
+            // PySpirv sources and the `.spv` each was compiled to (the
             // command is in its header): the demo runs SPIR-V, as NucleantUI
             // does, with no compiler in it.
             resources: [.copy("Shaders")]

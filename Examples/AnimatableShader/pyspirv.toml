@@ -1,4 +1,4 @@
-# The scenes' shaders, compiled to SPIR-V by PyShader's build plugin as the
+# The scenes' shaders, compiled to SPIR-V by PySpirv's build plugin as the
 # app builds. Each takes its input — the playhead, or the light — as a class.
 
 [OrientedBox]

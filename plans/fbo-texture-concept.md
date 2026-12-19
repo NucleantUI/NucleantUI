@@ -239,7 +239,7 @@ same trick again — our own graphics node in `Context`.
    companion to `ShaderArguments` carrying name + texture in binding order.
    Bindings: 0 output, 1 uniforms, 2 content (`layer(uv)` — unchanged, so
    every shader that exists keeps working), 3 arguments, **4+ the named
-   textures**. In a PyShader module each named texture is a parameter the
+   textures**. In a PySpirv module each named texture is a parameter the
    entry point takes, sampled as `a(uv)` with `a_size` beside it, the way the
    interface's `arguments` already become parameters; the GLSL wrapper's
    mirror of that (`sampler2D uTex_<name>`, `vec4 <name>(vec2 p)`) is kept in
@@ -339,13 +339,13 @@ tree with no window). `renderTexture`, `RenderTexture.init`, `.texture()`,
 A `renderTextures` collection on `ShaderSlotRegistry` for the pending-release
 queue and the per-frame publish.
 
-**Phase 2 — named samplers, in PyShader.** `ComputeImageInterface` and
-`GraphicsInterface` (`PyShader/Sources/PyShader/Interface/`) carry a single
+**Phase 2 — named samplers, in PySpirv.** `ComputeImageInterface` and
+`GraphicsInterface` (`PySpirv/Sources/PySpirv/Interface/`) carry a single
 `contentBinding` today, so named extra textures start there: a
 `textures: [(name: String, binding: Int, isTopDown: Bool)]` field, those names
 in `EntrySignature`'s parameters, and the SPIR-V codegen that emits one
 `sampler2D` per entry plus the `a(uv)` / `a_size` accessors. That is work in
-the PyShader repo, on its own, with its own tests — a shader written against
+the PySpirv repo, on its own, with its own tests — a shader written against
 the new interface compiling to SPIR-V that samples two images is the
 deliverable, before anything in NucleantUI binds one.
 
@@ -357,7 +357,7 @@ decision 8 (the borrowed containers of decision 11 came with phase 1). The
 GLSL wrapper in
 `ShaderSource.compute` gets the matching declarations in the same pass — not
 because anything new is written in GLSL, but so the legacy inlet does not
-quietly diverge from the interface PyShader compiles against.
+quietly diverge from the interface PySpirv compiles against.
 
 **Phase 4 — if wanted later.** A live offscreen host; host-side writes into a
 `RenderTexture` (reuse `ViewTexture.write(ioSurface:)` / `write(bgra:)`);

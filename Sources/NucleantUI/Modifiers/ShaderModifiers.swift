@@ -72,12 +72,12 @@ extension View {
     }
 
     /// Runs `function` — generic over its `ShaderProtocol` type: a
-    /// `SpirvFunction`, a `PyShaderFunction`, a type of your own — over this
+    /// `SpirvFunction`, a `PySpirvFunction`, a type of your own — over this
     /// view's rendered pixels.
     ///
     /// The view is the sampled image at binding 2, stored top-down as every
-    /// image a module samples is — what PyShader's `layer(uv)` reads upright
-    /// (`PyShaderFunction`, or `content-top-down = true` in a `pyshader.toml`).
+    /// image a module samples is — what PySpirv's `layer(uv)` reads upright
+    /// (`PySpirvFunction`, or `content-top-down = true` in a `pyspirv.toml`).
     /// `textures` are bound at 4 and up, in order. Its input is observed: a
     /// change to it redraws the effect with no view rebuilt.
     ///

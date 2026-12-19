@@ -263,7 +263,7 @@ change that adds the API.
   GPU image a model holds, shown with `tex.view()`, shaded with
   `tex.shader(_:)`, and handed to another shader by name (`textures:`)
 - `ShaderProtocol` / `ShaderInput` / `ShaderValue` — any SPIR-V module as a
-  shader, compiled from PyShader, with an `@Observable` model as its input
+  shader, compiled from PySpirv, with an `@Observable` model as its input
 - `TextureView` / `TextureSource` — a view whose pixels are written into its
   own GPU texture from outside the view tree, with pointer and key input
   passed to the source

@@ -39,13 +39,13 @@ survives regeneration.
 Every example except two:
 
 - **AnimatableShader** and **Backdrops** are left out. Their shaders are
-  compiled to SPIR-V by PyShader's build plugin, which implements only
+  compiled to SPIR-V by PySpirv's build plugin, which implements only
   SwiftPM's `BuildToolPlugin`. Xcode needs `XcodeBuildToolPlugin` to run a
   plugin for an app target.
 
 Two targets need more than their sources:
 
-- **Compositor** also depends on `NucleantUI_PyShader`, from GitHub as in
+- **Compositor** also depends on `NucleantUI_PySpirv`, from GitHub as in
   its package.
 - **Icons** carries its `Material` folder as a folder resource, as the
   package's `.copy("Material")` does. It also gets

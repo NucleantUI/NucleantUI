@@ -7,7 +7,7 @@
 # far as a shader here can tell, so the camera would follow it everywhere —
 # the tab bar included. The dead anti-aliasing loop after `mainImage`'s early
 # return is gone too.
-from pyshader import *
+from pyspirv import *
 
 
 scrollDir = float2(1.0)

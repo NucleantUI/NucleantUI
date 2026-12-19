@@ -5,7 +5,7 @@
 # ShaderToy's clock (`time`) is replaced by `playhead`, the `Clock` the
 # app animates: the shader never reads the real clock, so the box only moves
 # when the app moves the playhead.
-from pyshader import *
+from pyspirv import *
 
 
 def sdOrientedBox(p: float2, a: float2, b: float2, th: float) -> float:

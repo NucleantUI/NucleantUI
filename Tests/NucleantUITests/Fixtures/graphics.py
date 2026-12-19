@@ -1,5 +1,5 @@
 # Fixture: a vertex + fragment module, compiled to graphics.spv with
-#   pyshaderc graphics.py --target graphics -o graphics.spv
+#   pyspirvc graphics.py --target graphics -o graphics.spv
 class V:
     position: float4
     uv: float2

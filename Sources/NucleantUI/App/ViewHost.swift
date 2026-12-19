@@ -141,6 +141,18 @@ public final class ViewHost {
     /// slot draws from it.
     private let popoverPresenter = PopoverPresenter()
 
+    /// The sheets and full-screen covers on screen (`.sheet`,
+    /// `.fullScreenCover`): the modifiers keep the stack in step with
+    /// their bindings, the overlay draws it, and the views under it take
+    /// no input meanwhile.
+    private let presentationPresenter = PresentationPresenter()
+
+    /// The sheet whose card the press in flight went down on — its drag,
+    /// if the press turns out to be one (`SheetInteraction`).
+    private var sheetDragCandidate: SheetInteraction?
+    /// The sheet the press in flight is dragging.
+    private var sheetDrag: SheetInteraction?
+
     /// The innermost `.contextMenu` under the press in flight, for a touch
     /// host where a held press opens it.
     private var contextMenuHit: Hit<ContextMenuSource>?
@@ -230,6 +242,11 @@ public final class ViewHost {
             self?.presentMenu(items)
         }
         environment.popoverPresenter = popoverPresenter
+        environment.presentationPresenter = presentationPresenter
+        // The view that had the keys is under what was just presented.
+        presentationPresenter.onPresent = { [weak self] in
+            self?.clearFocus()
+        }
         arena.cancelPress = { [weak self] pointer, point in
             self?.cancelPress(pointer, at: point)
         }
@@ -491,13 +508,21 @@ public final class ViewHost {
         )
         context.transaction = transaction
         let overlay = _HostOverlay(
+            presentations: presentationPresenter,
+            safeArea: safeArea,
             popovers: popoverPresenter,
             contextMenu: contextMenu.map { menu in
                 ContextMenuOverlay(anchor: menu.anchor, controller: menu.controller)
             }
         )
         rootNode = buildNode(
-            _HostRoot(content: root, overlay: AnyView(overlay), capture: self.overlay, safeArea: safeArea),
+            _HostRoot(
+                content: root,
+                overlay: AnyView(overlay),
+                capture: self.overlay,
+                safeArea: safeArea,
+                presentations: presentationPresenter
+            ),
             &context
         )
         releaseDeparted()
@@ -716,6 +741,7 @@ public final class ViewHost {
                 return
             }
             caughtScroll = false
+            sheetDragCandidate = sheet(under: point)
             trackedScroller = scrollChain.first?.scroller
             trackedScroller?.beginTracking()
             if contextMenuHit != nil || (dragSourceHit != nil && scrollTarget != nil) {
@@ -769,6 +795,12 @@ public final class ViewHost {
 
     public func pointerUp(id: Int = 0, at point: Point) {
         if id == primaryPointer {
+            // A sheet let go of goes to where it was heading.
+            if let drag = sheetDrag {
+                sheetDrag = nil
+                InputTrace.log("sheet drag ends at \(point)")
+                drag.dragEnded(at: Scroller.now)
+            }
             // A press that only stopped a scroll view taps nothing.
             if caughtScroll, activeScroll != nil {
                 arena.cancelPointer(id)
@@ -842,6 +874,11 @@ public final class ViewHost {
         clearsFocusOnLift = false
         pointerLocation = point
         pressSerial += 1
+        sheetDragCandidate = nil
+        if let drag = sheetDrag {
+            sheetDrag = nil
+            drag.dragCancelled()
+        }
         // Let go of while scrolling, it carries on on its own; one only
         // touched is no longer tracked.
         trackedScroller?.endTracking()
@@ -887,7 +924,28 @@ public final class ViewHost {
                 }
                 return
             }
+            if let drag = sheetDrag {
+                withTransaction(\.tracksVelocity, true) {
+                    drag.dragChanged(to: point.y - touchStart.y, at: Scroller.now)
+                }
+                return
+            }
             let takesDrags = (gestures[id]?.hit.target.takesDrags ?? false) || arena.followsDrags(of: id)
+            // A press on a sheet's card moving up or down drags the sheet —
+            // unless what it is on takes drags itself, or a scroll view
+            // under it scrolls that way still.
+            if let candidate = sheetDragCandidate, !takesDrags, dragSourceHit == nil || scrollTarget != nil {
+                let dx = point.x - touchStart.x
+                let dy = point.y - touchStart.y
+                if (dx * dx + dy * dy).squareRoot() >= Self.scrollSlop {
+                    sheetDragCandidate = nil
+                    let scroller = scrollChain.first { $0.scroller?.moves(along: .vertical) == true }?.scroller
+                    if abs(dy) > abs(dx), candidate.takesDrag(dy: dy, startingAt: touchStart, over: scroller) {
+                        beginSheetDrag(candidate, at: point)
+                        return
+                    }
+                }
+            }
             if scrollTarget != nil, !takesDrags {
                 let dx = point.x - touchStart.x
                 let dy = point.y - touchStart.y
@@ -951,6 +1009,34 @@ public final class ViewHost {
             }
         }
         reportDrag(id: id, gesture: gesture, at: local, ended: false)
+    }
+
+    /// The sheet on top whose card is under `point`, while nothing is over
+    /// it — a popover, a menu.
+    private func sheet(under point: Point) -> SheetInteraction? {
+        guard contextMenu == nil, popoverPresenter.popovers.isEmpty,
+              let interaction = presentationPresenter.topmost?.source?.interaction,
+              interaction.cardFrame.contains(point)
+        else { return nil }
+        return interaction
+    }
+
+    /// The press was a drag of `interaction`'s sheet all along: what it
+    /// went down on lets go without a tap, nothing scrolls, and the sheet
+    /// follows the press from here.
+    private func beginSheetDrag(_ interaction: SheetInteraction, at point: Point) {
+        InputTrace.log("sheet drag begins at \(point)")
+        releasePrimaryGesture()
+        trackedScroller?.endTracking()
+        trackedScroller = nil
+        scrollTarget = nil
+        scrollChain = []
+        dragSourceHit = nil
+        contextMenuHit = nil
+        sheetDrag = interaction
+        withTransaction(\.tracksVelocity, true) {
+            interaction.dragChanged(to: point.y - touchStart.y, at: Scroller.now)
+        }
     }
 
     /// The hold timer from `pointerDown` firing: still the same press, and
@@ -1174,7 +1260,8 @@ public final class ViewHost {
         // Escape closes what is open over the window, one thing per press,
         // the top one first. An open menu has the keys, as on macOS, so it
         // goes before any view. A popover goes after the views' own
-        // `.onKeyPress`, so a view can keep Escape for itself.
+        // `.onKeyPress`, so a view can keep Escape for itself, and a sheet
+        // after the popovers, which are over it.
         let isEscape = keyCode == 0x35 && !isRepeat
         if isEscape, contextMenu != nil {
             dismissContextMenu()
@@ -1183,6 +1270,9 @@ public final class ViewHost {
         if offerKeyPress(press) { return }
         if isEscape, let innermost = popoverPresenter.popovers.last {
             innermost.dismiss()
+            return
+        }
+        if isEscape, presentationPresenter.dismissTopmostInteractively() {
             return
         }
         let focused = focusedTarget()
@@ -1200,7 +1290,13 @@ public final class ViewHost {
     /// backward), wrapping around; whether there was one to go to.
     private func moveFocus(backward: Bool) -> Bool {
         var stops: [FocusTarget] = []
-        rootNode?.tabStops(into: &stops)
+        // Under a sheet or a cover the views are out of reach: Tab walks
+        // what is over the window.
+        if presentationPresenter.isPresenting, let rootNode, rootNode.children.count == 2 {
+            rootNode.children[1].tabStops(into: &stops)
+        } else {
+            rootNode?.tabStops(into: &stops)
+        }
         guard !stops.isEmpty else { return false }
         let current = focused.flatMap { owner in stops.firstIndex { $0.owner === owner } }
         let next: Int

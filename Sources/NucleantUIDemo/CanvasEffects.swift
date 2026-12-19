@@ -81,7 +81,7 @@ final class Landscape: @MainActor ThorRenderContext {
     }
 }
 
-/// The two effects, both PyShader compiled to SPIR-V — `Shaders/ripple.py`
+/// The two effects, both PySpirv compiled to SPIR-V — `Shaders/ripple.py`
 /// and `Shaders/lens.py`.
 @MainActor
 enum CanvasEffect {

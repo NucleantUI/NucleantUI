@@ -2367,7 +2367,7 @@ Three different costs, and the slot has to tell them apart:
 * a texture that merely *drew again* is neither: `needsRender`, and the
   shader re-dispatches against the image it already has.
 
-### PyShader
+### PySpirv
 
 `ShaderTexture(name:binding:isTopDown:)` in the interface, `.sampledImage`
 handles in `FunctionEmitter`, `OpImageSampleExplicitLod` for `a(uv)` and
@@ -2415,7 +2415,7 @@ textures live rebuilt the sampling slots at each size without a crash.
 
 `Examples/Compositor` is the app this was built for: layers, each a view
 tree in a texture of its own; a blend mode and a mix per layer; the stack
-composited by one PyShader module *written out from the stack*, with the
+composited by one PySpirv module *written out from the stack*, with the
 layer textures as its named inputs; and an export that flattens the same
 trees through `renderImage` at any scale. It is the clearest statement of
 the three costs above — the stack is the source, the mixes are arguments,

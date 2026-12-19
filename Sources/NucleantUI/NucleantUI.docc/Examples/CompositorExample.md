@@ -15,7 +15,7 @@ What it shows:
 
 - Every layer a view tree rendered into a `RenderTexture` the document holds, shown through `tex.view()` and sampled by a shader.
 - Nine artworks that take their colours from a palette, so one slider re-tints the whole tree.
-- The stack composited by one PyShader module generated from it and compiled while the app runs by `PyShaderFunction` (NucleantUI_PyShader): a fold per layer with that layer's blend mode, the layer textures passed as named inputs.
+- The stack composited by one PySpirv module generated from it and compiled while the app runs by `PySpirvFunction` (NucleantUI_PySpirv): a fold per layer with that layer's blend mode, the layer textures passed as named inputs.
 - Adding, hiding or reordering a layer writes a new module; the mix sliders are its `Mix` class input, read through observation, and only dispatch it again.
 - An export that flattens the same trees through `renderImage` at 1×, 2× and 3×.
 

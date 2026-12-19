@@ -6,7 +6,7 @@
 # app animates. The scope is centred on the view rather than placed for a
 # 16:9 frame, and two no-op expression statements left by the decompile
 # are gone.
-from pyshader import *
+from pyspirv import *
 
 
 def gradations(a: float, gradNum: float, outRad: float, tickLen: float, tickWidth: float, r: float, move: float) -> float:

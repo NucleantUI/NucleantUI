@@ -22,15 +22,15 @@
 /// the bindings the wrapper would have (0: `writeonly image2D`, 1: the
 /// `Uniforms` block).
 ///
-/// A shader in Python syntax is PyShader's: compiled when the app is built by
+/// A shader in Python syntax is PySpirv's: compiled when the app is built by
 /// its build plugin and run with `SpirvFunction`, or compiled while it runs
-/// with `PyShaderFunction` from NucleantUI_PyShader. NucleantUI itself knows
+/// with `PySpirvFunction` from NucleantUI_PySpirv. NucleantUI itself knows
 /// only SPIR-V.
 ///
 /// It is a `ShaderProtocol` like any other: what it compiles to is its
 /// `spirv`, and the `ShaderArgument`s it is handed — `Shader(_:arguments:)`,
 /// `.shader(_:arguments:)` — are its `input`. A vertex + fragment pair is a
-/// SPIR-V module's (`SpirvFunction`, `PyShaderFunction`).
+/// SPIR-V module's (`SpirvFunction`, `PySpirvFunction`).
 public struct ShaderFunction: Hashable, Sendable {
 
     /// What the source is written in.
@@ -175,7 +175,7 @@ public struct ShaderFunction: Hashable, Sendable {
     static func mentionsClock(_ source: String) -> Bool {
         let clocks: Set<Substring> = [
             "time", "iTime", "iTimeDelta", "iFrame", "mouse", "iMouse",
-            // PyShader's spellings of the same inputs.
+            // PySpirv's spellings of the same inputs.
             "time_delta", "frame", "mouse_click",
         ]
         var identifier = Substring()

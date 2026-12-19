@@ -6,7 +6,7 @@
 #     cd Examples/xcode && xcodegen
 #
 # Left out: AnimatableShader and Backdrops. Their shaders are compiled by
-# PyShader's build plugin, which runs for a SwiftPM target only — it has no
+# PySpirv's build plugin, which runs for a SwiftPM target only — it has no
 # `XcodeBuildToolPlugin` side for an app target to use.
 name: Examples
 options:
@@ -40,8 +40,8 @@ packages:
     path: ../..
   # Compositor's, as its Package.swift takes it from GitHub; the local
   # NucleantUI above stands in for the one it depends on.
-  NucleantUI_PyShader:
-    url: https://github.com/NucleantUI/NucleantUI_PyShader.git
+  NucleantUI_PySpirv:
+    url: https://github.com/NucleantUI/NucleantUI_PySpirv.git
     minorVersion: 0.0.1
   # Metronome's and Sampler's, as their Package.swift files take it from GitHub.
   NucleantAudio:
@@ -149,7 +149,7 @@ targets:
   Compositor:
     templates: [Example, ExampleSources]
     dependencies:
-      - package: NucleantUI_PyShader
+      - package: NucleantUI_PySpirv
   Dashboard:
     templates: [Example, ExampleSources]
   Finder:

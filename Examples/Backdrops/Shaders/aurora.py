@@ -1,7 +1,7 @@
 # An animated backdrop: bands of light drifting between two colours.
 #
 # `look` is the app's `Look` model, read whole: the Swift side packs the same
-# fields in the same order, and PyShader lays them out the way the GPU reads
+# fields in the same order, and PySpirv lays them out the way the GPU reads
 # a buffer (std430) — colours at 0 and 16, then the three numbers.
 
 class Look:

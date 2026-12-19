@@ -319,4 +319,4 @@ samples, 1171 before and 881 after (debug build).
 
 These use the style API and need the same changes as the examples when
 they move to this NucleantUI (1.11): NucleantCEF, NucleantLayouts,
-NucleantMonaco, NucleantTransitions, NucleantUI_PyShader, PyShader.
+NucleantMonaco, NucleantTransitions, NucleantUI_PySpirv, PySpirv.

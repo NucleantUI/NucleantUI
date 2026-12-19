@@ -349,6 +349,91 @@ content can set it false itself. A view that leaves the tree
 while presenting takes its popover with it. Popovers and context menus
 share the host's overlay slot, the menu on top.
 
+### Sheets and full-screen covers
+
+```swift
+Button("New Entry") { isComposing = true }
+    .sheet(isPresented: $isComposing, onDismiss: discardDraft) {
+        ComposeForm()                              // reads \.dismiss
+            .interactiveDismissDisabled(hasText)
+    }
+    .sheet(item: $opened) { entry in               // one sheet per item
+        EntryDetail(entry: entry)
+            .presentationDetents([.medium, .large], selection: $detent)
+    }
+    .fullScreenCover(isPresented: $isReading) {
+        Reader()
+    }
+
+@View
+struct ComposeForm {
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        Button("Done") { dismiss() }
+    }
+}
+```
+
+`.sheet(isPresented:)` and `.sheet(item:)` present their content on a card
+over the window, on a scrim that dims what is under it: across the bottom
+of a window narrower than 600 points, up to near its top, and in the
+middle of a wider one — as large as the content asks to be when offered a
+form's 540 × 620, so content that takes what it is offered gets the form
+and content with a size of its own gets a card that fits it. A press
+outside the card dismisses the sheet and goes no further, and so does
+Escape, and so does dragging the card down; `.interactiveDismissDisabled()`
+in the content takes all three away.
+
+Along the bottom, a sheet rests at its `.presentationDetents` — `.medium`,
+`.large`, `.fraction(_:)`, `.height(_:)` or `.custom(_:)` with a
+`CustomPresentationDetent` — the heights of its content above the bottom
+safe area, out of what there is up to near the window's top. It opens at
+the smallest, or at the one `selection:` holds; writing the selection
+moves it, animated inside `withAnimation`. With more than one detent the
+card has a drag indicator along its top; `.presentationDragIndicator(_:)`
+with `.visible` or `.hidden` decides instead, for a sheet in the middle
+too. Dragged, the card grows and shrinks between
+its detents, stretches a little past the largest, and moves down below
+the smallest; let go at rest it goes to the nearest, flicked to the next
+one the way it was going — setting the selection — and down past the
+smallest it is dismissed. A sheet in the middle has no detents, and is
+dismissed by dragging it down far enough or fast enough. A drag that
+starts on a button inside drags the sheet without pressing the button;
+one on something that takes drags itself (a slider, a text editor, a
+`DragGesture`) is that view's. On a touch host a scroll view inside keeps
+the drags it can scroll by: pulled down it scrolls until it is at its top,
+and pushed up it scrolls once the sheet is at its largest detent — or,
+with `.presentationContentInteraction(.scrolls)`, until it is at its end,
+and the sheet grows after. A drag that starts on the drag indicator
+always moves the sheet.
+
+`.fullScreenCover(isPresented:)` and `.fullScreenCover(item:)` present over
+the whole window, laid out inside the safe area as the root view is; only
+the content puts a cover away. Both come up from the bottom edge and leave
+the same way.
+
+`.presentationBackground(_:)` fills a sheet's card or a cover's page with a
+style in place of the system's background — a translucent one lets what
+is under it show through, and `.clear` on a cover leaves only its content
+over the window. `.presentationBackground(alignment:content:)` puts a view
+there instead, filling the whole card or page, safe area and all, under
+the content and pressed after it. `.presentationCornerRadius(_:)` rounds
+a sheet's card, along the bottom and in the middle alike; `nil` is the
+system's radius.
+
+The content is built in the environment of the view that presents it —
+its `.environment` objects, tint, font and color scheme — with `dismiss`
+and `isPresented` set for the presentation: `dismiss()` sets the binding
+false, or the item nil. `onDismiss` runs once what was presented no longer
+is; another item is another presentation, which replaces the one standing.
+A presentation can present another, which goes on top. While anything is
+presented the views under it take no input — no press, hover, wheel, drop
+or Tab — and the view that had the keys loses them. A view that leaves
+the tree while presenting takes its presentation with it. Sheets and
+covers are under the popovers and menus in the host's overlay slot, so a
+popover opened from a sheet is over it.
+
 ### Drag and drop
 
 A value moves between views the way it does in SwiftUI: it is
@@ -524,7 +609,7 @@ in the body; an array (`.floatArray`, `.float2/3/4Array`) is read through
 empty one reads as zero). Vectors are `Float2`/`Float3`/`Float4` — plain
 `Float` fields, so an array of them is copied into the buffer as the bytes
 it already is. They live in a storage buffer, so an array can be long.
-PyShader takes everything but the vector arrays. A change to a value
+PySpirv takes everything but the vector arrays. A change to a value
 re-dispatches the shader — a shader that reads no clock is otherwise drawn
 once — while the *set* of names and kinds is part of the compiled
 pipeline, so keep that stable and vary the values. `.shader(_:arguments:)`
@@ -539,7 +624,7 @@ A SPIR-V module with a vertex + fragment pair draws `vertices × instances`
 through a vertex + fragment pipeline into the same kind of slot, with no
 vertex buffers: the vertex stage places geometry from its vertex and instance
 indices and its input, so an array of N touches becomes N quads in one draw
-call, and only the pixels each quad covers are shaded. PyShader writes one as
+call, and only the pixels each quad covers are shaded. PySpirv writes one as
 `def vertex` and `def fragment` in one source; any `Shader` or `.shader(_:)`
 draws it:
 

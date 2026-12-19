@@ -27,7 +27,7 @@ let package = Package(
 
 The packages NucleantUI is built on — NucleantVulkan, NucleantSkia,
 NucleantThorVG and NucleantApplication — come along with it. Shaders written
-in Python syntax are PyShader's, which an app adds itself — see
+in Python syntax are PySpirv's, which an app adds itself — see
 <doc:DrawingWithShaders>.
 
 ## Write an app

@@ -10,7 +10,7 @@
 		00E5E9CE558BC80853F99D9A /* NucleantUI in Frameworks */ = {isa = PBXBuildFile; productRef = 468CCF4D32AF436B3085F90A /* NucleantUI */; };
 		02599FAE31C99562F5333260 /* Layouts.swift in Sources */ = {isa = PBXBuildFile; fileRef = 248F31938601CF32C42E31A2 /* Layouts.swift */; };
 		02D3BF66DAC1290A3B4F5713 /* DaysScreen.swift in Sources */ = {isa = PBXBuildFile; fileRef = 96EA647B0ED9F8F57406E275 /* DaysScreen.swift */; };
-		061AAE60D28237E4D9933B72 /* NucleantUI_PyShader in Frameworks */ = {isa = PBXBuildFile; productRef = 67939245DC6D5CC6AE199556 /* NucleantUI_PyShader */; };
+		061AAE60D28237E4D9933B72 /* NucleantUI_PySpirv in Frameworks */ = {isa = PBXBuildFile; productRef = 316E13A135B12387EDB724DE /* NucleantUI_PySpirv */; };
 		07B03661BD067ACFD825D6C3 /* NucleantUI in Frameworks */ = {isa = PBXBuildFile; productRef = A5B030E314435F0F29344F09 /* NucleantUI */; };
 		0852CD34C7376B3063D262BE /* Appearance.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6F0621BF6ED84E57B68241D7 /* Appearance.swift */; };
 		0966A44D3C417B32CFA7C638 /* TasksApp.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2E66A7E8A7EDE5F108886752 /* TasksApp.swift */; };
@@ -400,7 +400,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				A2AE406EDD4BA0AD5CA42AB3 /* NucleantUI in Frameworks */,
-				061AAE60D28237E4D9933B72 /* NucleantUI_PyShader in Frameworks */,
+				061AAE60D28237E4D9933B72 /* NucleantUI_PySpirv in Frameworks */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -1090,7 +1090,7 @@
 			name = Compositor;
 			packageProductDependencies = (
 				B5502D1F8FE1071F5347936D /* NucleantUI */,
-				67939245DC6D5CC6AE199556 /* NucleantUI_PyShader */,
+				316E13A135B12387EDB724DE /* NucleantUI_PySpirv */,
 			);
 			productName = Compositor;
 			productReference = A1879D982A8ED5EDBFA4FA0E /* Compositor.app */;
@@ -1465,7 +1465,7 @@
 			packageReferences = (
 				F2D87352428C9CA0139A1729 /* XCRemoteSwiftPackageReference "NucleantAudio" */,
 				7E09A6CB1401E4893A20A1A7 /* XCRemoteSwiftPackageReference "NucleantSkia" */,
-				279C28FC287C1566492EF6E7 /* XCRemoteSwiftPackageReference "NucleantUI_PyShader" */,
+				F3EED4AC20A1ED075F0DC75F /* XCRemoteSwiftPackageReference "NucleantUI_PySpirv" */,
 				D3725AA74FEDA576AC8768EF /* XCLocalSwiftPackageReference "../.." */,
 			);
 			preferredProjectObjectVersion = 77;
@@ -3366,14 +3366,6 @@
 /* End XCLocalSwiftPackageReference section */
 
 /* Begin XCRemoteSwiftPackageReference section */
-		279C28FC287C1566492EF6E7 /* XCRemoteSwiftPackageReference "NucleantUI_PyShader" */ = {
-			isa = XCRemoteSwiftPackageReference;
-			repositoryURL = "https://github.com/NucleantUI/NucleantUI_PyShader.git";
-			requirement = {
-				kind = upToNextMinorVersion;
-				minimumVersion = 0.0.1;
-			};
-		};
 		7E09A6CB1401E4893A20A1A7 /* XCRemoteSwiftPackageReference "NucleantSkia" */ = {
 			isa = XCRemoteSwiftPackageReference;
 			repositoryURL = "https://github.com/NucleantUI/NucleantSkia.git";
@@ -3390,6 +3382,14 @@
 				minimumVersion = 0.0.0;
 			};
 		};
+		F3EED4AC20A1ED075F0DC75F /* XCRemoteSwiftPackageReference "NucleantUI_PySpirv" */ = {
+			isa = XCRemoteSwiftPackageReference;
+			repositoryURL = "https://github.com/NucleantUI/NucleantUI_PySpirv.git";
+			requirement = {
+				kind = upToNextMinorVersion;
+				minimumVersion = 0.0.1;
+			};
+		};
 /* End XCRemoteSwiftPackageReference section */
 
 /* Begin XCSwiftPackageProductDependency section */
@@ -3404,6 +3404,11 @@
 		195AF5CAD33E1B4A17162B1A /* NucleantUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = NucleantUI;
+		};
+		316E13A135B12387EDB724DE /* NucleantUI_PySpirv */ = {
+			isa = XCSwiftPackageProductDependency;
+			package = F3EED4AC20A1ED075F0DC75F /* XCRemoteSwiftPackageReference "NucleantUI_PySpirv" */;
+			productName = NucleantUI_PySpirv;
 		};
 		348FD4FF5FEA6826F7B9CFA6 /* NucleantUI */ = {
 			isa = XCSwiftPackageProductDependency;
@@ -3445,11 +3450,6 @@
 		639E5C4910E8344EC2859009 /* NucleantUI */ = {
 			isa = XCSwiftPackageProductDependency;
 			productName = NucleantUI;
-		};
-		67939245DC6D5CC6AE199556 /* NucleantUI_PyShader */ = {
-			isa = XCSwiftPackageProductDependency;
-			package = 279C28FC287C1566492EF6E7 /* XCRemoteSwiftPackageReference "NucleantUI_PyShader" */;
-			productName = NucleantUI_PyShader;
 		};
 		73E59DE492628AC6E801931F /* NucleantUI */ = {
 			isa = XCSwiftPackageProductDependency;
